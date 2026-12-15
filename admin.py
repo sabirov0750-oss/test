@@ -237,3 +237,24 @@ async def generic_input_router(msg,state,bot):
             except: pass
         await msg.answer(f"📣 Yuborildi: {sent}/{len(users)}"); await state.clear()
     else: await state.clear()
+
+@router.callback_query(F.data=="skip")
+async def skip_field(call,state: FSMContext):
+    current=await state.get_state()
+    transitions={
+      MovieFlow.title.state: (MovieFlow.year,{"title":None},"📅 Chiqqan yilini yozing yoki o‘tkazib yuboring:",keyboards.skip()),
+      MovieFlow.year.state: (MovieFlow.description,{"year":None},"📄 Opisaniya yozing yoki o‘tkazib yuboring:",keyboards.skip()),
+      MovieFlow.description.state: (MovieFlow.genre,{"desc":None},"🎭 Janrni tugmadan tanlang:",keyboards.genre()),
+      MovieFlow.cover.state: (MovieFlow.paid,{"cover":None},"💰 Kino turini tanlang:",keyboards.paid()),
+      MovieFlow.genre.state: (MovieFlow.cover,{"genre":None},"🖼 Muqova rasmini yuboring yoki o‘tkazib yuboring:",keyboards.skip()),
+    }
+    item=transitions.get(current)
+    if not item:
+        await call.answer("Bu bosqichda o‘tkazib bo‘lmaydi.",show_alert=True); return
+    next_state,values,prompt,markup=item
+    await state.update_data(**values); await state.set_state(next_state)
+    if next_state==MovieFlow.paid:
+        await call.message.answer(prompt,reply_markup=markup)
+    else:
+        await call.message.answer(prompt,reply_markup=markup)
+    await call.answer("O‘tkazildi.")
