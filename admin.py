@@ -25,7 +25,7 @@ def admin_kb(): return keyboards.admin_menu()
 async def admin_home(msg):
     if msg.from_user.id!=OWNER_ID and not await db.get_admin(msg.from_user.id):
         await msg.answer("Admin ruxsati yo‘q."); return
-    await msg.answer("🛠 <b>Admin boshqaruv paneli</b>",reply_markup=admin_kb())
+    await msg.answer("🛠 <b>Admin boshqaruv paneli</b>\n\nKerakli bo‘limni tanlang:",reply_markup=admin_kb())
 
 @router.callback_query(F.data=="adm:home")
 async def adm_home(call):
@@ -344,3 +344,171 @@ async def admin_input(msg,state,bot):
         await msg.answer("✅ Obuna tugmasi qo‘shildi."); await state.clear()
     else:
         await msg.answer("Bu amal uchun ma'lumot kiritish oqimi topilmadi."); await state.clear()
+
+
+# ── Screenshot uslubidagi ReplyKeyboard menyu yo‘naltirishlari ──
+@router.message(F.text=="🎬 Kinolar")
+async def movie_root_text(msg):
+    if not await allowed(msg.from_user.id,"movies"): return await msg.answer("⛔ Ruxsat yo‘q.")
+    await msg.answer("🎬 <b>Kinolar bo‘limi</b>\n\nJami kinolar va videolarni shu yerdan boshqaring.",reply_markup=keyboards.movie_admin())
+
+@router.message(F.text=="⬅️ Admin panel")
+async def return_admin(msg):
+    await msg.answer("🛠 <b>Admin panel</b>",reply_markup=keyboards.admin_menu())
+
+@router.message(F.text=="📊 Statistika")
+async def stats_text(msg):
+    if not await allowed(msg.from_user.id,"stats"): return await msg.answer("⛔ Ruxsat yo‘q.")
+    s=await db.stats()
+    await msg.answer(f"📊 <b>Statistika</b>\n\n👥 Jami foydalanuvchilar: {s['users']}\n🟢 Faol: {s['active']}\n🚫 Bloklangan: {s['banned']}\n🎬 Kinolar: {s['movies']}\n👁 Ko‘rishlar: {s['views']}\n💳 Kutilayotgan cheklar: {s['pending']}\n✅ Tasdiqlangan to‘lovlar: {s['approved']}\n💎 Premium/VIP: {s['vip']}",reply_markup=keyboards.admin_menu())
+
+@router.message(F.text=="➕ Kino / Serial / Drama yuklash")
+async def upload_type_start(msg,state):
+    if not await allowed(msg.from_user.id,"movies"): return await msg.answer("⛔ Ruxsat yo‘q.")
+    await state.clear()
+    await state.update_data(action="choose_upload_type")
+    await msg.answer("➕ <b>Nima yuklaysiz?</b>",reply_markup=keyboards.upload_types())
+
+@router.message(F.text.in_({"🎬 Kino","📺 Serial","🎭 Drama","🍥 Anime"}))
+async def upload_type_chosen(msg,state):
+    d=await state.get_data()
+    if d.get("action")!="choose_upload_type":
+        return
+    await state.update_data(content_type=msg.text,action="choose_upload_mode")
+    await msg.answer("Yuklash turini tanlang:\n\n📌 Bitta kino — bitta kodga bitta video.\n🎚 Bitta kodga variantlar — til yoki sifat variantlari.\n📦 Ko‘p kino — har biriga alohida kod.",reply_markup=keyboards.upload_modes())
+
+@router.message(F.text.in_({"📌 Bitta kino","🎚 Bitta kodga variantlar","📦 Ko‘p kino (alohida kodlar)"}))
+async def upload_mode_chosen(msg,state):
+    d=await state.get_data()
+    if d.get("action")!="choose_upload_mode":
+        return
+    await state.update_data(upload_mode=msg.text)
+    await state.set_state(MovieFlow.code)
+    await msg.answer("🔢 Kino kodini yozing:",reply_markup=keyboards.back())
+
+@router.message(F.text=="📋 Kinolar ro‘yxati")
+async def movies_list_text(msg):
+    if not await allowed(msg.from_user.id,"movies"): return await msg.answer("⛔ Ruxsat yo‘q.")
+    rows=await db.movie_list(30)
+    if not rows: return await msg.answer("📋 Kino bazasi hozircha bo‘sh.",reply_markup=keyboards.movie_admin())
+    body=["📋 <b>Kinolar ro‘yxati</b>"]
+    for i,m in enumerate(rows,1):
+        body.append(f"{i}. <code>{m['code']}</code> · {m.get('title') or 'Nomsiz'} · 👁 {m['views_count']}")
+    await msg.answer("\n".join(body),reply_markup=keyboards.movie_admin())
+
+@router.message(F.text=="🔎 Topish / tahrirlash")
+async def find_movie_text(msg,state):
+    if not await allowed(msg.from_user.id,"movies"): return await msg.answer("⛔ Ruxsat yo‘q.")
+    await state.set_state(AdminInput.value); await state.update_data(action="edit_movie")
+    await msg.answer("🔎 Kino kodi yoki nomini yozing — topilgan kino ma’lumotlarini shu yerdan tahrirlaysiz.",reply_markup=keyboards.back())
+
+@router.message(F.text=="🗑 Kino o‘chirish")
+async def delete_movie_text(msg,state):
+    if not await allowed(msg.from_user.id,"movies"): return await msg.answer("⛔ Ruxsat yo‘q.")
+    await state.set_state(AdminInput.value); await state.update_data(action="delete_movie")
+    await msg.answer("🗑 O‘chiriladigan kino kodini yuboring:",reply_markup=keyboards.back())
+
+@router.message(F.text=="🔐 Majburiy kanallar")
+async def channel_root_text(msg):
+    if not await allowed(msg.from_user.id,"channels"): return await msg.answer("⛔ Ruxsat yo‘q.")
+    rows=await db.get_channels()
+    await msg.answer(f"🔐 <b>Majburiy obuna kanallari</b>\n\nJami: {len(rows)} ta",reply_markup=keyboards.channel_menu())
+
+@router.message(F.text=="➕ Kanal qo‘shish")
+async def channel_add_text(msg,state):
+    if not await allowed(msg.from_user.id,"channels"): return await msg.answer("⛔ Ruxsat yo‘q.")
+    await state.set_state(AdminInput.value); await state.update_data(action="channel_title",kind="telegram")
+    await msg.answer("Kanal/guruh tugmasi uchun nom kiriting:",reply_markup=keyboards.back())
+
+@router.message(F.text=="📋 Ro‘yxatni ko‘rish")
+async def channel_list_text(msg):
+    if not await allowed(msg.from_user.id,"channels"): return await msg.answer("⛔ Ruxsat yo‘q.")
+    rows=await db.get_channels()
+    if not rows: return await msg.answer("Hozircha majburiy kanal yo‘q.",reply_markup=keyboards.channel_menu())
+    for ch in rows:
+        await msg.answer(f"#{ch['id']} · {ch['title']}\n{ch['url']}",reply_markup=keyboards.ik([[("🗑 O‘chirish",f"channel:del:{ch['id']}")]]))
+
+@router.message(F.text=="🗑 Kanalni o‘chirish")
+async def channel_delete_text(msg):
+    if not await allowed(msg.from_user.id,"channels"): return await msg.answer("⛔ Ruxsat yo‘q.")
+    rows=await db.get_channels()
+    if not rows: return await msg.answer("O‘chirish uchun kanal yo‘q.")
+    for ch in rows:
+        await msg.answer(f"{ch['id']} — {ch['title']}",reply_markup=keyboards.ik([[("🗑 O‘chirish",f"channel:del:{ch['id']}")]]))
+
+@router.message(F.text=="💎 Premium/VIP sozlash")
+async def premium_root_text(msg):
+    if not await allowed(msg.from_user.id,"settings"): return await msg.answer("⛔ Ruxsat yo‘q.")
+    ts=await db.tariffs(False)
+    await msg.answer(f"💎 <b>Premium/VIP sozlamalari</b>\n\nTariflar: {len(ts)} ta\nQuyidagi tugmalardan boshqaring.",reply_markup=keyboards.premium_menu())
+
+@router.message(F.text=="📋 Premium tariflar")
+async def premium_tariffs_text(msg):
+    if not await allowed(msg.from_user.id,"settings"): return await msg.answer("⛔ Ruxsat yo‘q.")
+    ts=await db.tariffs(False)
+    if not ts: return await msg.answer("Tariflar hali yaratilmagan.")
+    lines=["📋 <b>Premium/VIP tariflari</b>"]
+    for t in ts: lines.append(f"• {t['title']} — {t['days']} kun — {t['price']:,} so‘m — {t['kind']}")
+    await msg.answer("\n".join(lines),reply_markup=keyboards.premium_menu())
+
+@router.message(F.text=="💳 To‘lov tizimlari")
+async def payment_systems_text(msg):
+    if not await allowed(msg.from_user.id,"settings"): return await msg.answer("⛔ Ruxsat yo‘q.")
+    cs=await db.cards()
+    lines=["💳 <b>To‘lov tizimlari</b>"]
+    lines += [f"• {x['number']} — {x['holder']}" for x in cs] or ["Hali karta qo‘shilmagan."]
+    await msg.answer("\n".join(lines),reply_markup=keyboards.rk([["➕ Karta qo‘shish"],["⬅️ Orqaga"]]))
+
+@router.message(F.text=="➕ Karta qo‘shish")
+async def card_add_text(msg,state):
+    if not await allowed(msg.from_user.id,"settings"): return await msg.answer("⛔ Ruxsat yo‘q.")
+    await state.set_state(AdminInput.value); await state.update_data(action="card_number")
+    await msg.answer("Karta raqamini yuboring:",reply_markup=keyboards.back())
+
+@router.message(F.text=="📥 Zayavkalar")
+async def requests_text(msg):
+    if not await allowed(msg.from_user.id,"channels"): return await msg.answer("⛔ Ruxsat yo‘q.")
+    await msg.answer("📥 Join-request arizalari ro‘yxati Telegram bot API imkoniyatlari doirasida ko‘rsatiladi.")
+
+@router.message(F.text=="📨 Xabar yuborish")
+async def broadcast_menu_text(msg):
+    if not await allowed(msg.from_user.id,"broadcast"): return await msg.answer("⛔ Ruxsat yo‘q.")
+    await msg.answer("📨 Xabar foydalanuvchilarga qanday yuborilsin?",reply_markup=keyboards.broadcast_types())
+
+@router.message(F.text.in_({"💬 Oddiy","📨 Forward"}))
+async def broadcast_type_text(msg,state):
+    if not await allowed(msg.from_user.id,"broadcast"): return await msg.answer("⛔ Ruxsat yo‘q.")
+    await state.set_state(AdminInput.broadcast)
+    await state.update_data(broadcast_mode=msg.text)
+    await msg.answer("✍️ Foydalanuvchilarga yuboriladigan xabarni shu yerga yuboring.")
+
+@router.message(F.text=="📬 Kanalga post")
+async def channel_post_text(msg):
+    if not await allowed(msg.from_user.id,"broadcast"): return await msg.answer("⛔ Ruxsat yo‘q.")
+    await msg.answer("📬 <b>Postlar bo‘limi</b>\nKanal yoki guruhga post yaratish funksiyasi alohida sozlanadi.")
+
+@router.message(F.text=="👮 Adminlar")
+async def admins_text(msg):
+    if not await allowed(msg.from_user.id,"settings"): return await msg.answer("⛔ Ruxsat yo‘q.")
+    rows=await db._all("SELECT user_id,permissions FROM admins ORDER BY user_id")
+    await msg.answer("👮 <b>Adminlar</b>\n"+"\n".join(f"• {x['user_id']} — {x['permissions']}" for x in rows) if rows else "Hozircha qo‘shimcha admin yo‘q.")
+
+@router.message(F.text=="🌐 Web Panel")
+async def web_panel_text(msg):
+    from config import WEBAPP_URL
+    if WEBAPP_URL:
+        await msg.answer("🌐 Web Panel: "+WEBAPP_URL)
+    else:
+        await msg.answer("🌐 Web Panel manzili hali sozlanmagan.")
+
+@router.message(F.text=="🔗 Referal")
+async def referral_text(msg):
+    await msg.answer(f"🔗 Referal havolangiz:\nhttps://t.me/{(await msg.bot.get_me()).username}?start=ref_{msg.from_user.id}")
+
+@router.message(F.text=="🏠 Asosiy menyu")
+async def main_menu_text(msg):
+    await msg.answer("🏠 Asosiy menyu",reply_markup=keyboards.main_menu())
+
+@router.message(F.text=="◀️ Orqaga")
+async def root_back_text(msg):
+    await msg.answer("🛠 <b>Admin panel</b>",reply_markup=keyboards.admin_menu())
