@@ -1,15 +1,17 @@
-"""Muddatlarni tekshirish."""
-import asyncio,logging
-from datetime import datetime
+"""Premium muddatlari tugashini tekshirish."""
+import asyncio, logging
 import db
 log=logging.getLogger(__name__)
 async def tariff_checker(bot):
     while True:
         try:
-            rows=await db._all("SELECT user_id FROM users WHERE tariff_until IS NOT NULL AND tariff_until<=CURRENT_TIMESTAMP")
+            rows=await db._all("""SELECT user_id FROM users
+              WHERE (tariff_until IS NOT NULL AND tariff_until<=NOW())
+                 OR (vip_until IS NOT NULL AND vip_until<=NOW())""")
             for r in rows:
-                await db._run("UPDATE users SET tariff_until=NULL WHERE user_id=?",(r["user_id"],))
-                try: await bot.send_message(r["user_id"],"⌛ Premium tarifingiz muddati tugadi.")
+                await db._run("UPDATE users SET tariff_until=CASE WHEN tariff_until<=NOW() THEN NULL ELSE tariff_until END, vip_until=CASE WHEN vip_until<=NOW() THEN NULL ELSE vip_until END WHERE user_id=?",(r["user_id"],))
+                try: await bot.send_message(r["user_id"],"⌛ Premium/VIP muddatingiz tugadi.")
                 except Exception: pass
-        except Exception: log.exception("Tarif tekshirishda xato")
-        await asyncio.sleep(3600)
+        except Exception:
+            log.exception("Premium muddatlarini tekshirishda xato")
+        await asyncio.sleep(1800)
