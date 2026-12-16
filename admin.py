@@ -247,11 +247,38 @@ async def broadcast_send(msg,state,bot):
     await msg.answer(f"📣 Yuborish yakunlandi.\n✅ Yuborildi: {sent}\n⚠️ Yuborilmadi: {failed}")
     await state.clear()
 
+@router.callback_query(F.data=="cancel")
+async def cancel_flow(call,state):
+    await state.clear()
+    await call.message.answer("❌ Amal bekor qilindi.",reply_markup=keyboards.admin_menu())
+    await call.answer()
+
+@router.callback_query(F.data=="skip")
+async def skip_flow(call,state):
+    current=await state.get_state()
+    transitions={
+        MovieFlow.title.state: (MovieFlow.year,"title",None,"📅 Chiqqan yilini kiriting yoki o‘tkazing:",keyboards.skip()),
+        MovieFlow.year.state: (MovieFlow.genre,"year",None,"🎭 Janrni tanlang:",keyboards.genre()),
+        MovieFlow.description.state: (MovieFlow.cover,"description",None,"🖼 Poster yuboring yoki o‘tkazing:",keyboards.skip()),
+        MovieFlow.cover.state: (MovieFlow.access,"cover",None,"🔐 Kontent turini tanlang:",keyboards.paid()),
+    }
+    item=transitions.get(current)
+    if not item:
+        await call.answer("Bu bosqichda o‘tkazib bo‘lmaydi.",show_alert=True); return
+    next_state,key,value,prompt,markup=item
+    await state.update_data(**{key:value})
+    await state.set_state(next_state)
+    await call.message.answer(prompt,reply_markup=markup)
+    await call.answer("O‘tkazildi.")
+
 @router.message(AdminInput.value)
 async def admin_input(msg,state,bot):
-    if not await allowed(msg.from_user.id,"settings") and msg.from_user.id!=OWNER_ID:
-        await state.clear(); await msg.answer("⛔ Ruxsat yo‘q."); return
     d=await state.get_data(); action=d.get("action"); value=(msg.text or "").strip()
+    permission=("movies" if action in ("delete_movie","part_movie","part_media","edit_movie","edit_title") else
+                "payments" if action=="reject_payment" else
+                "channels" if action in ("channel_title","channel_target") else "settings")
+    if not await allowed(msg.from_user.id,permission):
+        await state.clear(); await msg.answer("⛔ Ruxsat yo‘q."); return
     if action=="delete_movie":
         m=await db.get_movie(value)
         if m: await db.delete_movie(m["id"]); await msg.answer("🗑 Kino o‘chirildi.")
