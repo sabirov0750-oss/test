@@ -69,3 +69,9 @@ SQLite production fallback yo‘q. Botni ishga tushirish: `python bot.py`.
 **Hali to‘liq bajarilmagan:** variantlar (til/sifat) uchun admin UI va foydalanuvchi tanlovi; har bir variantning mustaqil pullik xaridi; tashqi bot obunasini ishonchli tasdiqlash; admin huquqlarini barcha handlerlarda mayda granular tekshirish; foydalanuvchini to‘liq qidirish/bloklash/Premium boshqaruvi UI; kanalga rejalashtirilgan post; reklama boshqaruvi; bot matnlarini DB orqali tahrirlash; referal mukofot mexanizmi; WebApp katalog va Web Panel; avtomatik testlar va hostingda real PostgreSQL bilan end-to-end tekshiruv.
 
 Ushbu branchdagi kodni real token va PostgreSQL bilan sinamasdan “100% tayyor” deb hisoblamang. Botning barcha funksiyalari, migration va deployment sinovlari yakunlanishi kerak.
+
+
+## Telegram menyu dizayni — skrinshotlarga mos
+Admin menyusi ReplyKeyboardMarkup ko‘rinishida qayta joylashtirildi: ikki ustunli tugmalar, ayrim muhim bo‘limlar to‘liq qator, pastda Orqaga/Eski-yangi panel. 🎬 Kinolar ichida Kino/Serial/Drama/Anime tanlash, yuklash turi, post yasash, kanal posti, topish/tahrirlash, ro‘yxat va janrlar uchun alohida menyular bor. Majburiy kanallar va Premium/VIP uchun ham alohida tugma panellari yaratildi. Foydalanuvchi menyusi alohida saqlandi.
+
+Dizayn namuna skrinshotlaridagi Telegram standart klaviaturalariga moslangan; Telegram chat ranglari va tugma ko‘rinishini Telegram ilovasi o‘zi belgilaydi. Tugmalar paneli va har bir funksiyaning backend amali bir xil narsa emas: WebApp, Web Panel, reklama sozlamalari, matn/tugma muharriri, kanalga post, adminlar ruxsati va ayrim qo‘shimcha bo‘limlar hali to‘liq funksional qilib yakunlanishi kerak.
