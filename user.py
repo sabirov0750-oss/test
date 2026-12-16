@@ -138,7 +138,9 @@ async def watch(call,bot:Bot):
     u=await db.get_user(call.from_user.id)
     premium_active=await db.has_premium(call.from_user.id)
     access=m.get("access_type") or ("premium" if m.get("is_paid") else "free")
-    if (access=="premium" and not premium_active) or (access=="vip" and not (u and u.get("vip_until"))):
+    from datetime import datetime, timezone
+    vip_active=bool(u and u.get("vip_until") and u["vip_until"] > datetime.now(timezone.utc))
+    if (access=="premium" and not premium_active) or (access=="vip" and not vip_active):
         await call.message.answer("💎 Bu kontent uchun mos Premium/VIP tarif kerak. Tarifni tanlash uchun ⭐ Premium bo‘limiga kiring.")
         await call.answer(); return
     sent=False
