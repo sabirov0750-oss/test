@@ -7,7 +7,7 @@ def main_menu():
     return ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text="🔢 Kino kodi"),KeyboardButton(text="🔍 Kino qidirish")],[KeyboardButton(text="🆕 Yangi kinolar"),KeyboardButton(text="🔥 Top kinolar")],[KeyboardButton(text="⭐ Premium"),KeyboardButton(text="👤 Profil")],[KeyboardButton(text="ℹ️ Yordam")]],resize_keyboard=True)
 def admin_menu():
     return ik([[("🎬 Kinolar","adm:movies"),("📢 Majburiy obuna","adm:channels")],[("💳 To‘lovlar","adm:payments"),("⭐ Tariflar","adm:tariffs")],[("👥 Foydalanuvchilar","adm:users"),("📊 Statistika","adm:stats")],[("📣 Xabar yuborish","adm:broadcast"),("⚙️ Sozlamalar","adm:settings")]])
-def back(): return ik([[("🔙 Orqaga","back"),("🏠 Asosiy menyu","home")]])
+def back(): return ik([[("🔙 Orqaga","user:back"),("🏠 Asosiy menyu","home")]])
 def skip(): return ik([[("⏭ O‘tkazib yuborish","skip")],[("❌ Bekor qilish","cancel")]])
 def genre():
     names=["Jangari","Komediya","Drama","Qo‘rqinchli","Fantastika","Sarguzasht","Romantik","Multfilm","Triller","Tarixiy"]
