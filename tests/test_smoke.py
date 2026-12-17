@@ -282,6 +282,25 @@ class MovieCodeLookupTests(unittest.IsolatedAsyncioTestCase):
         query.assert_not_awaited()
 
 
+    async def test_idle_user_can_send_alphanumeric_movie_code_directly(self):
+        msg = AsyncMock()
+        msg.text = "  Kino-Ab12  "
+        with patch("user.gate", new=AsyncMock(return_value=True)), \
+             patch("user.show_code", new=AsyncMock()) as show_code:
+            await user.raw_code(msg, object())
+        show_code.assert_awaited_once_with(msg, "Kino-Ab12")
+
+    async def test_idle_user_code_length_is_limited(self):
+        msg = AsyncMock()
+        msg.text = "X" * 65
+        with patch("user.gate", new=AsyncMock(return_value=True)) as gate, \
+             patch("user.show_code", new=AsyncMock()) as show_code:
+            await user.raw_code(msg, object())
+        gate.assert_not_awaited()
+        show_code.assert_not_awaited()
+        self.assertIn("64", msg.answer.await_args.args[0])
+
+
 class UserMenuNavigationTests(unittest.IsolatedAsyncioTestCase):
     @staticmethod
     def assert_back_keyboard(test_case, markup):
