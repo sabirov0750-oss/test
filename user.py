@@ -663,10 +663,20 @@ async def receipt_invalid_type(msg:Message):
     await msg.answer("📸 Chekni rasm (Photo) ko‘rinishida yuboring. Hujjat yoki boshqa fayl qabul qilinmaydi.")
 
 
-@router.message(F.text.regexp(r"^\d+$"),StateFilter(None))
+@router.message(
+    StateFilter(None),
+    F.text & ~F.text.startswith("/") & ~F.text.in_(USER_MENU_TEXTS)
+)
 async def raw_code(msg:Message,bot:Bot):
+    code=(msg.text or "").strip()
+    if not code:
+        await msg.answer("❗ Kino kodini yuboring.")
+        return
+    if len(code)>64:
+        await msg.answer("❗ Kino kodi 64 ta belgidan oshmasin.")
+        return
     if await gate(msg,bot):
-        await show_code(msg,msg.text.strip())
+        await show_code(msg,code)
 
 
 # ReplyKeyboard pastki menyu navigatsiyasi
