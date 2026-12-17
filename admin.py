@@ -4,6 +4,7 @@ from aiogram.types import Message
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State,StatesGroup
+import re
 import db,keyboards
 from config import OWNER_ID
 router=Router()
@@ -350,10 +351,25 @@ async def admin_input(msg,state,bot):
         await state.update_data(title=value,action="channel_target"); await msg.answer("Telegram chat ID yoki to‘liq https:// havolani yuboring:")
     elif action=="channel_target":
         kind=d["kind"]
+        raw=value.strip()
         if kind=="telegram":
-            await db.add_channel(d["title"],value,value if value.startswith("https://") else "https://t.me/"+value.lstrip("@"),"telegram")
+            # A'zolik tekshiruvi uchun t.me URL emas, Telegram chat username yoki -100 ID saqlanadi.
+            target=raw
+            if "t.me/" in raw:
+                tail=raw.split("t.me/",1)[1].split("?",1)[0].strip("/")
+                if tail.startswith("+") or tail.startswith("joinchat/"):
+                    await msg.answer("🔐 Yopiq kanal taklif havolasi a'zolikni tekshirish uchun yetarli emas. Bot admin bo‘lgan kanalning -100... chat ID sini yuboring.")
+                    return
+                target=tail.split("/",1)[0]
+            if target.startswith("@"): target=target[1:]
+            if not (target.startswith("-100") and target[1:].isdigit()) and not re.fullmatch(r"[A-Za-z0-9_]{5,}",target):
+                await msg.answer("Kanal username (@kanal), t.me/kanal havolasi yoki -100... chat ID yuboring.")
+                return
+            chat_id=target if target.startswith("-100") else "@"+target
+            url=raw if raw.startswith(("https://","http://")) else "https://t.me/"+target.lstrip("@")
+            await db.add_channel(d["title"],chat_id,url,"telegram")
         else:
-            url=value if value.startswith("https://") else "https://t.me/"+value.lstrip("@")
+            url=raw if raw.startswith(("https://","http://")) else "https://t.me/"+raw.lstrip("@")
             await db.add_channel(d["title"],None,url,"external" if kind=="external" else "bot")
         await msg.answer("✅ Obuna tugmasi qo‘shildi."); await state.clear()
     else:
