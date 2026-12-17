@@ -162,16 +162,63 @@ async def search(msg:Message,state:FSMContext,bot:Bot):
     if not query:
         await msg.answer("❗ Kino nomini matn ko‘rinishida yuboring.")
         return
+    if len(query)>100:
+        await msg.answer("❗ Qidiruv matni 100 ta belgidan oshmasin.")
+        return
     if not await gate(msg,bot):
         return
-    found=await db.search_movies(query)
+    found=await db.search_movies(query,limit=10,offset=0)
     if not found:
         not_found=await db.get_setting("not_found_text",texts.NOT_FOUND)
-        await msg.answer(not_found)
+        await msg.answer(not_found+"\n\nBoshqa kino nomini yozib ko‘ring.")
+        await state.update_data(search_query=query,search_offset=0)
+        return
+    for movie in found:
+        await card(msg,movie)
+    if len(found)==10:
+        next_offset=len(found)
+        await state.update_data(search_query=query,search_offset=next_offset)
+        await msg.answer(
+            "Qidiruv natijalari davom etadi:",
+            reply_markup=keyboards.ik([[("➡️ Keyingi natijalar",f"search:next:{next_offset}")]])
+        )
     else:
-        for movie in found:
-            await card(msg,movie)
-    await state.clear()
+        await state.clear()
+
+
+@router.callback_query(F.data.startswith("search:next:"))
+async def search_next(call:CallbackQuery,state:FSMContext,bot:Bot):
+    if not await gate_call(call,bot):
+        return
+    try:
+        requested_offset=int(call.data.rsplit(":",1)[1])
+    except ValueError:
+        await call.answer("Sahifa raqami noto‘g‘ri.",show_alert=True)
+        return
+    data=await state.get_data()
+    query=data.get("search_query")
+    expected_offset=data.get("search_offset")
+    if not query or expected_offset is None or requested_offset!=int(expected_offset):
+        await call.answer("Qidiruv sessiyasi tugagan. Qayta qidiring.",show_alert=True)
+        await state.clear()
+        return
+    rows=await db.search_movies(query,limit=10,offset=requested_offset)
+    if not rows:
+        await call.answer("Boshqa natija topilmadi.",show_alert=True)
+        await state.clear()
+        return
+    for movie in rows:
+        await card(call.message,movie)
+    if len(rows)==10:
+        next_offset=requested_offset+len(rows)
+        await state.update_data(search_offset=next_offset)
+        await call.message.answer(
+            "Qidiruv natijalari davom etadi:",
+            reply_markup=keyboards.ik([[("➡️ Keyingi natijalar",f"search:next:{next_offset}")]])
+        )
+    else:
+        await state.clear()
+    await call.answer()
 
 
 @router.message(UserFlow.search, ~F.text)
@@ -303,7 +350,8 @@ async def _deliver_record(bot:Bot,user_id:int,record:dict,protect:bool,part_no=N
         try:
             await bot.copy_message(
                 chat_id=user_id,from_chat_id=chat_id,
-                message_id=message_id,protect_content=protect
+                message_id=message_id,caption=caption,
+                protect_content=protect
             )
             return True
         except Exception:
