@@ -202,7 +202,10 @@ async def search(msg:Message,state:FSMContext,bot:Bot):
     found=await db.search_movies(query,limit=11,offset=0)
     if not found:
         not_found=await db.get_setting("not_found_text",texts.NOT_FOUND)
-        await msg.answer(not_found+"\n\nBoshqa kino nomini yozib ko‘ring.")
+        await msg.answer(
+            not_found+"\n\nBoshqa kino nomini yozib ko‘ring.",
+            reply_markup=keyboards.back()
+        )
         await state.update_data(search_query=query,search_offset=0)
         return
     has_more=len(found)>10
@@ -269,8 +272,12 @@ async def newest(msg:Message,state:FSMContext,bot:Bot):
         return
     rows=await db.new_movies()
     if not rows:
-        await msg.answer("Hozircha yangi kinolar yo‘q.")
+        await msg.answer(
+            "Hozircha yangi kinolar yo‘q.",
+            reply_markup=keyboards.back()
+        )
         return
+    await msg.answer("🆕 Eng yangi kinolar:",reply_markup=keyboards.back())
     for movie in rows:
         await card(msg,movie)
 
@@ -282,8 +289,12 @@ async def top(msg:Message,state:FSMContext,bot:Bot):
         return
     rows=await db.top_movies()
     if not rows:
-        await msg.answer("Hozircha statistika yo‘q.")
+        await msg.answer(
+            "Hozircha statistika yo‘q.",
+            reply_markup=keyboards.back()
+        )
         return
+    await msg.answer("🔥 Eng ko‘p ko‘rilgan kinolar:",reply_markup=keyboards.back())
     for movie in rows:
         await card(msg,movie)
 
@@ -332,7 +343,12 @@ async def premium(msg:Message,state:FSMContext,bot:Bot):
             f"tariff:{tariff['id']}"
         )])
     rows.append([("🏠 Asosiy menyu","home")])
-    await msg.answer("⭐ Premium yoki VIP tarifini tanlang:",reply_markup=keyboards.ik(rows))
+    # ReplyKeyboard pastki navigatsiyasi doim ko‘rinadi; tariflar alohida inline ro‘yxatda.
+    await msg.answer(
+        "⭐ Premium yoki VIP tarifini tanlang:",
+        reply_markup=keyboards.back()
+    )
+    await msg.answer("👇 Mavjud tariflar:",reply_markup=keyboards.ik(rows))
 
 @router.callback_query(F.data=="sub:check")
 async def sub_check(call:CallbackQuery,bot:Bot,state:FSMContext):
