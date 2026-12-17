@@ -87,15 +87,19 @@ async def card(target,m):
 
 @router.message(Command("start"))
 async def start(msg:Message,bot:Bot):
-    args=msg.text.split(maxsplit=1); ref=None
-    if len(args)>1 and args[1].startswith("ref_"):
-        try: ref=int(args[1][4:])
-        except ValueError: pass
+    args=msg.text.split(maxsplit=1); ref=None; start_payload=None
+    if len(args)>1:
+        start_payload=args[1].strip()
+        if start_payload.startswith("ref_"):
+            try: ref=int(start_payload[4:])
+            except ValueError: ref=None
     await db.add_user(msg.from_user.id,msg.from_user.username,msg.from_user.full_name,ref)
     if not await gate(msg,bot): return
     welcome=await db.get_setting("welcome_text",texts.WELCOME)
     await msg.answer(welcome,reply_markup=keyboards.main_menu())
-    if len(args)>1 and args[1].isdigit(): await show_code(msg,args[1])
+    # Kino ulashish havolasi /start=KOD orqali ham ishlaydi.
+    if start_payload and not start_payload.startswith("ref_"):
+        await show_code(msg,start_payload)
 
 async def show_code(msg,code):
     m=await db.get_movie(code)
