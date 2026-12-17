@@ -1,35 +1,75 @@
-# Botni ishga tushirish — o‘zbekcha yo‘riqnoma
+# Bot-Hosting.net serverida ishga tushirish
 
-## 1. Railway loyihasini tayyorlash
-1. Railway hisobingizga kiring va yangi project yarating.
-2. **Deploy from GitHub Repo** orqali `sabirov0750-oss/test` reposini ulang.
-3. Deploy qilinadigan branch sifatida `kinobot-final-fixes` ni tanlang. Hozircha `main` branchga o‘zgartirish kiritilmagan.
-4. Project ichiga **PostgreSQL** service qo‘shing.
+Ushbu loyiha Python 3 + aiogram + PostgreSQL asosida ishlaydi. Bot-Hosting'da uni **Application** deployment sifatida yarating.
 
-## 2. Environment Variables
-Bot service → Variables bo‘limiga quyidagilarni kiriting:
+## 1. GitHub orqali loyihani ulash
 
-- `BOT_TOKEN` — BotFather bergan token.
-- `OWNER_ID` — Telegram raqamli user ID’ingiz.
-- `DATABASE_URL` — Railway PostgreSQL service bergan connection URL.
-- `TIMEZONE` — `Asia/Tashkent`.
-- `LOG_LEVEL` — `INFO`.
+1. Bot-Hosting boshqaruv paneliga kiring: https://bot-hosting.net/dash
+2. **New deployment** → **Application** ni tanlang.
+3. Source sifatida **GitHub** ni tanlang.
+4. Repository: `sabirov0750-oss/test`
+5. Branch: `kinobot-final-fixes` ni tanlang. Hozircha `main` branchga tuzatishlar qo‘shilmagan.
+6. Import tugagach, fayllar root papkada ekanini tekshiring.
 
-Tokenni GitHub fayliga, README'ga yoki ommaviy chatga yozmang. Uni faqat Railway Variables ichiga kiriting.
+## 2. Startup sozlamalari
 
-## 3. Ishga tushirish
-Repo ichidagi `Procfile` worker jarayonini `python bot.py` buyrug‘i bilan ishga tushiradi. Railway deploy tugagach, Deployments → Logs bo‘limida xatolar yo‘qligini tekshiring.
+**Startup** bo‘limida quyidagilarni belgilang:
 
-## 4. Telegram sozlamalari
-1. Botga Telegram orqali `/start` yuboring.
-2. `/admin` buyrug‘i bilan admin panelga kiring.
-3. To‘lov tizimlari bo‘limida karta raqami va egasini kiriting.
-4. Majburiy kanal/guruh qo‘shsangiz, botni o‘sha kanal/guruhga administrator qiling. A’zolikni tekshirish Telegram API orqali ishlashi uchun botda tegishli huquq bo‘lishi kerak.
-5. Kino manba kanalidan post nusxalash uchun botni manba kanalga qo‘shing va postni botga forward qiling.
-6. Avval test kino qo‘shib, kod orqali topish va ko‘rishni sinab ko‘ring.
+- Runtime: **Python**
+- Version: **3.12** (yoki 3.11)
+- Entry file: **bot.py**
+- Start command: **Default**
 
-## 5. Muhim
-- Bot polling rejimida ishlaydi; Railway'da **Worker** sifatida ishlashi kerak.
-- PostgreSQL ma’lumotlari doimiy saqlanadi. DATABASE_URL noto‘g‘ri bo‘lsa, bot ishga tushmaydi.
-- Ushbu yo‘riqnoma deploy jarayonini tushuntiradi, ammo real Telegram tokeni va PostgreSQL bilan jonli sinov o‘rnini bosmaydi.
-- WebApp katalogi, Web Panel, to‘liq reklama muharriri, til/sifat variantlari va referal mukofot hisobi hali alohida ishlab chiqilishi kerak.
+Loyihaning root papkasida `requirements.txt` mavjud. Bot-Hosting Python runtime'i start vaqtida shu fayldagi kutubxonalarni o‘rnatadi. Qo‘lda alohida `pip install` qilish shart emas.
+
+## 3. PostgreSQL bazasini yaratish
+
+Bu loyiha SQLite ishlatmaydi; PostgreSQL talab qilinadi.
+
+1. Bot-Hosting'da alohida **Database** deployment yarating.
+2. Database engine sifatida **PostgreSQL** ni tanlang.
+3. Database ishga tushgach, uning panelidan ulanish ma’lumotlarini oling.
+4. Bot deployment → **Environment** bo‘limida `DATABASE_URL` nomli secret variable yarating.
+5. Qiymati PostgreSQL ulanish manzili bo‘lishi kerak, odatda quyidagi ko‘rinishda:
+
+```
+postgresql://USER:PASSWORD@HOST:PORT/DATABASE
+```
+
+HOST, PORT, USER, PASSWORD va DATABASE qiymatlarini Bot-Hosting bergan haqiqiy ma’lumotlar bilan to‘ldiring. Ularni GitHub'ga yoki chatga yubormang.
+
+## 4. Environment variables
+
+Bot deployment → **Environment** bo‘limida quyidagi o‘zgaruvchilarni kiriting:
+
+| Key | Qiymat |
+|---|---|
+| `BOT_TOKEN` | BotFather bergan bot tokeni |
+| `OWNER_ID` | Telegram raqamli user ID'ingiz |
+| `DATABASE_URL` | PostgreSQL ulanish manzili |
+| `TIMEZONE` | `Asia/Tashkent` |
+| `LOG_LEVEL` | `INFO` |
+
+`BOT_TOKEN` va `DATABASE_URL` uchun **Secret** belgisini yoqing. `.env` faylini serverga yuklash shart emas.
+
+## 5. Botni ishga tushirish
+
+1. Startup sozlamalarini saqlang.
+2. Deployment sahifasida **Start** tugmasini bosing.
+3. **Console** bo‘limida kutubxonalar o‘rnatilishi va `python bot.py` ishga tushishini kuzating.
+4. Konsolda xato bo‘lmasa, Telegram'da botga `/start` yuboring.
+5. `/admin` orqali admin panelga kiring.
+
+## 6. Telegram sozlamalari
+
+- Majburiy kanal yoki guruhga botni administrator qilib qo‘shing.
+- Kino manba kanalidan post nusxalash uchun botni manba kanalga qo‘shing va kino postini botga yuboring.
+- Avval bitta test kino qo‘shib, kod orqali topish va ko‘rishni tekshiring.
+
+## Muhim eslatmalar
+
+- Bot polling rejimida ishlaydi; alohida web port ochish shart emas.
+- Bot-Hosting Free tarifida deploymentni har 4 kunda Renew qilish talab qilinadi.
+- PostgreSQL alohida Database deployment bo‘lib ishlaydi. Database va bot deployment bir-biridan mustaqil.
+- Haqiqiy Telegram tokeni va PostgreSQL bilan jonli sinov bajarilmaguncha botni 100% tayyor deb bo‘lmaydi.
+- WebApp katalogi, Web Panel, til/sifat variantlari va to‘liq referal mukofot mexanizmi hali yakunlanmagan.
