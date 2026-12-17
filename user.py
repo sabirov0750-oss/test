@@ -317,6 +317,9 @@ async def watch(call:CallbackQuery,bot:Bot):
         access="paid"
 
     if not admin_access:
+        premium_enabled=await db.get_setting("premium_enabled","1")=="1"
+        if not premium_enabled and access in {"premium","vip"}:
+            access="free"
         premium_active=await db.has_tariff(call.from_user.id,"premium")
         vip_active=await db.has_tariff(call.from_user.id,"vip")
         if access=="paid" and not await db.has_movie_access(call.from_user.id,mid):
