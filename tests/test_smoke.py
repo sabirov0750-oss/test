@@ -72,6 +72,21 @@ class ProjectSmokeTests(unittest.TestCase):
         }
         self.assertIn("📌 Bitta kino", texts)
 
+    def test_telegram_public_post_link_parser(self):
+        self.assertEqual(
+            admin._parse_telegram_post_link("https://t.me/cinema_test/123"),
+            {"username": "@cinema_test", "message_id": 123},
+        )
+
+    def test_telegram_private_post_link_parser(self):
+        self.assertEqual(
+            admin._parse_telegram_post_link("https://t.me/c/123456789/456?single"),
+            {"chat_id": -100123456789, "message_id": 456},
+        )
+
+    def test_invalid_telegram_post_link_is_rejected(self):
+        self.assertIsNone(admin._parse_telegram_post_link("https://example.com/cinema/123"))
+
     def test_advertisement_flow_helpers_exist(self):
         self.assertTrue(callable(db.create_advertisement))
         self.assertTrue(callable(db.active_advertisements))
@@ -80,6 +95,16 @@ class ProjectSmokeTests(unittest.TestCase):
         self.assertIn("ads_text", names)
 
 
+
+
+class MovieAdminPermissionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_upload_fsm_stops_when_movie_permission_is_revoked(self):
+        msg = AsyncMock()
+        state = AsyncMock()
+        with patch("admin.require_message", new=AsyncMock(return_value=False)):
+            allowed = await admin.require_movie_flow(msg, state)
+        self.assertFalse(allowed)
+        state.clear.assert_awaited_once()
 
 
 class PublicMenuAccessTests(unittest.IsolatedAsyncioTestCase):
