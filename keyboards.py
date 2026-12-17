@@ -141,3 +141,14 @@ def user_back():
 
 def movie_saved(mid):
     return ik([[("➕ Shu kodga yana qism qo‘shish",f"part:add:{mid}")],[("✅ Yakunlash","part:done")]])
+
+
+
+def advertisement(ad):
+    text = ad.get("button_text")
+    url = ad.get("button_url")
+    if text and url and str(url).startswith(("https://", "http://")):
+        return InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text=str(text)[:64], url=str(url))
+        ]])
+    return None
