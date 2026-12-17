@@ -65,7 +65,7 @@ async def add_media(msg,state):
         source_chat=msg.forward_from_chat.id; source_mid=msg.forward_from_message_id
     if not file and not source_mid:
         await msg.answer("Video fayl yoki Telegram kanal postini forward qiling."); return
-    await state.update_data(video=file.file_id if file else None,source_chat_id=source_chat,source_message_id=source_mid)
+    await state.update_data(video=file.file_id if file else None,media_type=("document" if msg.document else "video"),source_chat_id=source_chat,source_message_id=source_mid)
     await state.set_state(MovieFlow.title); await msg.answer("📝 Kino nomini kiriting yoki ⏭ O‘tkazib yuborish tugmasini bosing:",reply_markup=keyboards.skip())
 
 @router.message(MovieFlow.title)
@@ -126,7 +126,7 @@ async def add_price(msg,state):
     await save_movie(msg,state,price)
 async def save_movie(msg,state,price):
     d=await state.get_data()
-    await db.add_movie(d["code"],d.get("title"),d.get("year"),d.get("genre"),d.get("description"),d.get("video"),d.get("cover"),d.get("access")!="free",price,d.get("source_chat_id"),d.get("source_message_id"),d.get("access"))
+    await db.add_movie(d["code"],d.get("title"),d.get("year"),d.get("genre"),d.get("description"),d.get("video"),d.get("cover"),d.get("access")!="free",price,d.get("source_chat_id"),d.get("source_message_id"),d.get("access"),d.get("media_type","video"))
     await msg.answer(f"✅ Kino saqlandi!\nKod: <code>{d['code']}</code>\nNom: {d.get('title') or 'Kiritilmagan'}")
     await state.clear()
 
