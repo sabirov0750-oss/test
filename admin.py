@@ -248,21 +248,22 @@ async def upload_type_start(msg: Message, state: FSMContext):
     await msg.answer("➕ <b>Nima yuklaysiz?</b>", reply_markup=keyboards.upload_types())
 
 
-@router.message(F.text.in_({"🍥 Anime"}))
+@router.message(F.text.in_({"🎬 Kino", "📺 Serial", "🎭 Drama", "🍥 Anime"}))
 async def upload_type_chosen(msg: Message, state: FSMContext):
     data = await state.get_data()
     if data.get("action") != "choose_upload_type":
         return
     await state.update_data(content_type=msg.text, action="choose_upload_mode")
     await msg.answer(
-        "Yuklash turini tanlang:\n\n📌 Bitta kino — bitta kodga bitta video.\n"
-        "🎚 Bitta kodga variantlar — til yoki sifat variantlari.\n"
-        "📦 Ko‘p kino — har biriga alohida kod.",
+        f"✅ Tanlandi: <b>{msg.text}</b>\n\nYuklash turini tanlang:\n"
+        "📌 Bitta kino — bitta kodga asosiy video.\n"
+        "🎚 Variantlar — til/sifat variantlari (hali yakunlanmagan).\n"
+        "📦 Ko‘p kino — ommaviy yuklash (hali yakunlanmagan).",
         reply_markup=keyboards.upload_modes(),
     )
 
 
-@router.message(F.text.in_({"📦 Ko‘p kino (alohida kodlar)"}))
+@router.message(F.text.in_({"📌 Bitta kino", "🎚 Bitta kodga variantlar", "📦 Ko‘p kino (alohida kodlar)"}))
 async def upload_mode_chosen(msg: Message, state: FSMContext):
     data = await state.get_data()
     if data.get("action") != "choose_upload_mode":
@@ -271,8 +272,7 @@ async def upload_mode_chosen(msg: Message, state: FSMContext):
     await state.update_data(upload_mode=mode)
     if mode != "📌 Bitta kino":
         await msg.answer(
-            "⚠️ Ushbu yuklash rejimi uchun variant/ommaviy yuklash boshqaruvi hali ma’lumotlar bazasiga to‘liq ulanmagan.\n"
-            "Hozircha har bir kino uchun «📌 Bitta kino» rejimidan foydalaning.",
+            "⚠️ Bu rejim hali to‘liq ishlab chiqilmagan. Hozircha «📌 Bitta kino» rejimidan foydalaning.",
             reply_markup=keyboards.upload_modes(),
         )
         return
