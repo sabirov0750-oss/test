@@ -28,11 +28,12 @@ ALTER TABLE movies ADD COLUMN IF NOT EXISTS access_type TEXT NOT NULL DEFAULT 'f
 ALTER TABLE movies ADD COLUMN IF NOT EXISTS media_type TEXT NOT NULL DEFAULT 'video';
 CREATE TABLE IF NOT EXISTS movie_parts (
  id BIGSERIAL PRIMARY KEY, movie_id BIGINT NOT NULL REFERENCES movies(id) ON DELETE CASCADE,
- part_no INTEGER NOT NULL, video_file_id TEXT, source_chat_id BIGINT, source_message_id BIGINT,
+ part_no INTEGER NOT NULL, video_file_id TEXT, media_type TEXT NOT NULL DEFAULT 'video', source_chat_id BIGINT, source_message_id BIGINT,
  UNIQUE(movie_id, part_no)
 );
 ALTER TABLE movie_parts ADD COLUMN IF NOT EXISTS source_chat_id BIGINT;
 ALTER TABLE movie_parts ADD COLUMN IF NOT EXISTS source_message_id BIGINT;
+ALTER TABLE movie_parts ADD COLUMN IF NOT EXISTS media_type TEXT NOT NULL DEFAULT 'video';
 CREATE TABLE IF NOT EXISTS movie_variants (
  id BIGSERIAL PRIMARY KEY, movie_id BIGINT NOT NULL REFERENCES movies(id) ON DELETE CASCADE,
  part_id BIGINT REFERENCES movie_parts(id) ON DELETE CASCADE,
@@ -166,11 +167,11 @@ async def record_view(uid,mid):
         await c.execute("INSERT INTO views(user_id,movie_id) VALUES($1,$2)",uid,mid)
         await c.execute("UPDATE movies SET views_count=views_count+1 WHERE id=$1",mid)
 async def delete_movie(mid): await _run("DELETE FROM movies WHERE id=?", (mid,))
-async def add_part(mid,file_id=None,source_chat_id=None,source_message_id=None):
+async def add_part(mid,file_id=None,source_chat_id=None,source_message_id=None,media_type='video'):
     async with POOL.acquire() as c:
         n=await c.fetchval("SELECT COALESCE(MAX(part_no),0)+1 FROM movie_parts WHERE movie_id=$1",mid)
-        row=await c.fetchrow("""INSERT INTO movie_parts(movie_id,part_no,video_file_id,source_chat_id,source_message_id)
-        VALUES($1,$2,$3,$4,$5) RETURNING id""",mid,n,file_id,source_chat_id,source_message_id)
+        row=await c.fetchrow("""INSERT INTO movie_parts(movie_id,part_no,video_file_id,source_chat_id,source_message_id,media_type)
+        VALUES($1,$2,$3,$4,$5,$6) RETURNING id""",mid,n,file_id,source_chat_id,source_message_id,media_type)
         return row["id"]
 async def parts(mid): return await _all("SELECT * FROM movie_parts WHERE movie_id=? ORDER BY part_no",(mid,))
 async def get_channels(): return await _all("SELECT * FROM channels WHERE active=TRUE ORDER BY position,id")
