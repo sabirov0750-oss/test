@@ -259,6 +259,50 @@ class MovieAdminManagementTests(unittest.IsolatedAsyncioTestCase):
 
 
 
+class MoviePartAdminTests(unittest.IsolatedAsyncioTestCase):
+    async def test_saved_part_confirmation_does_not_mislabel_its_number(self):
+        msg = AsyncMock()
+        msg.text = None
+        msg.from_user.id = 42
+        state = AsyncMock()
+        state.get_data = AsyncMock(return_value={
+            "action": "part_media",
+            "movie_id": 23,
+        })
+        with patch("admin.require_message", new=AsyncMock(return_value=True)), \
+             patch("admin._resolve_movie_source", new=AsyncMock(
+                 return_value=("video-file", "video", None, None)
+             )), \
+             patch("admin.db.add_part", new=AsyncMock()) as add_part:
+            await admin.admin_input(msg, state, object())
+        add_part.assert_awaited_once_with(23, "video-file", None, None, "video")
+        self.assertEqual(
+            msg.answer.await_args.args[0],
+            "✅ Qo‘shimcha qism saqlandi.",
+        )
+        state.clear.assert_awaited_once()
+
+    async def test_part_upload_database_error_is_reported_without_crashing(self):
+        msg = AsyncMock()
+        msg.text = None
+        msg.from_user.id = 42
+        state = AsyncMock()
+        state.get_data = AsyncMock(return_value={
+            "action": "part_media",
+            "movie_id": 23,
+        })
+        with patch("admin.require_message", new=AsyncMock(return_value=True)), \
+             patch("admin._resolve_movie_source", new=AsyncMock(
+                 return_value=("video-file", "video", None, None)
+             )), \
+             patch("admin.db.add_part", new=AsyncMock(
+                 side_effect=RuntimeError("database unavailable")
+             )):
+            await admin.admin_input(msg, state, object())
+        self.assertIn("Qism saqlanmadi", msg.answer.await_args.args[0])
+        state.clear.assert_not_awaited()
+
+
 class MoviePlaybackTests(unittest.IsolatedAsyncioTestCase):
     async def _play(self, movie, parts):
         call = AsyncMock()
