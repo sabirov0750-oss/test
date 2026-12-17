@@ -123,13 +123,13 @@ ADMIN_MENU_TEXTS = {
     "💡 Holat o‘zgartirish", "👥 Premium foydalanuvchilar ro‘yxati",
     "📋 Premium tariflar", "➕ Premium berish / Muddatni boshqarish",
     "🔐 Premium kanal / guruh", "⏰ Tugash eslatmasi", "➕ Karta qo‘shish",
-    "📨 Forward", "💬 Oddiy", "📌 Bitta kino", "🎚 Bitta kodga variantlar",
-    "📦 Ko‘p kino (alohida kodlar)", "🎬 Kino", "📺 Serial", "🎭 Drama",
-    "🍥 Anime", "❌ Bekor qilish", "➕ Janr qo‘shish", "🔢 Kino kodi",
+    "🎚 Bitta kodga variantlar",
+    "🎭 Drama",
+    "❌ Bekor qilish", "🔢 Kino kodi",
     "🔍 Kino qidirish", "🆕 Yangi kinolar", "🔥 Top kinolar", "⭐️ Premium",
     "👤 Profil", "✍️ Post yasash", "📢 Kanal posti", "🏷 Janrlar",
     "🎛 Ommaviy holat", "🔔 Yangi kino xabari", "✉️ So‘ralgan kinolar",
-    "🔐 Bepul", "💰 Alohida pullik", "⭐ Premium tarif", "💎 VIP tarif",
+    "💎 VIP tarif",
 }
 
 
@@ -247,7 +247,7 @@ async def upload_type_start(msg: Message, state: FSMContext):
     await msg.answer("➕ <b>Nima yuklaysiz?</b>", reply_markup=keyboards.upload_types())
 
 
-@router.message(F.text.in_({"🎬 Kino", "📺 Serial", "🎭 Drama", "🍥 Anime"}))
+@router.message(F.text.in_({"🍥 Anime"}))
 async def upload_type_chosen(msg: Message, state: FSMContext):
     data = await state.get_data()
     if data.get("action") != "choose_upload_type":
@@ -261,7 +261,7 @@ async def upload_type_chosen(msg: Message, state: FSMContext):
     )
 
 
-@router.message(F.text.in_({"📌 Bitta kino", "🎚 Bitta kodga variantlar", "📦 Ko‘p kino (alohida kodlar)"}))
+@router.message(F.text.in_({"📦 Ko‘p kino (alohida kodlar)"}))
 async def upload_mode_chosen(msg: Message, state: FSMContext):
     data = await state.get_data()
     if data.get("action") != "choose_upload_mode":
@@ -491,9 +491,9 @@ async def movie_access_menu(call: CallbackQuery):
         return await call.answer("Kino topilmadi.", show_alert=True)
     rows = [
         [("🆓 Bepul", f"movie:setaccess:{mid}:free")],
-        [("💰 Alohida pullik", f"movie:setaccess:{mid}:paid")],
-        [("⭐ Premium tarif", f"movie:setaccess:{mid}:premium")],
-        [("💎 VIP tarif", f"movie:setaccess:{mid}:vip")],
+        [(f"movie:setaccess:{mid}:paid")],
+        [(f"movie:setaccess:{mid}:premium")],
+        [(f"movie:setaccess:{mid}:vip")],
     ]
     await call.message.answer(f"🎬 {movie.get('title') or movie['code']}\nYangi kirish turini tanlang:", reply_markup=keyboards.ik(rows))
     await call.answer()
@@ -1246,7 +1246,7 @@ async def broadcast_menu_text(msg: Message, state: FSMContext):
     await msg.answer("📨 Xabar qanday yuborilsin?", reply_markup=keyboards.broadcast_types())
 
 
-@router.message(F.text.in_({"💬 Oddiy", "📨 Forward"}))
+@router.message(F.text.in_({"📨 Forward"}))
 async def broadcast_type_text(msg: Message, state: FSMContext):
     if not await require_message(msg, "broadcast"):
         return
