@@ -260,6 +260,12 @@ class MovieAdminManagementTests(unittest.IsolatedAsyncioTestCase):
 
 
 class MovieCodeLookupTests(unittest.IsolatedAsyncioTestCase):
+    def test_normalized_movie_code_index_is_in_database_schema(self):
+        self.assertIn(
+            "CREATE INDEX IF NOT EXISTS idx_movies_code_normalized",
+            db.SCHEMA,
+        )
+
     async def test_movie_code_lookup_trims_and_ignores_letter_case(self):
         movie = {"id": 17, "code": "KINO-Ab12", "title": "Test"}
         with patch("db._one", new=AsyncMock(return_value=movie)) as query:
