@@ -332,7 +332,10 @@ async def premium(msg:Message,state:FSMContext,bot:Bot):
         return
     tariffs=await db.tariffs()
     if not tariffs:
-        await msg.answer("Hozircha tariflar mavjud emas.")
+        await msg.answer(
+            "Hozircha tariflar mavjud emas.",
+            reply_markup=keyboards.back()
+        )
         return
     rows=[]
     for tariff in tariffs:
