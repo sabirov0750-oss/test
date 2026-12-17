@@ -1516,7 +1516,7 @@ async def ads_text(msg: Message):
         return
     ads = await db._all("SELECT id,title,placement,active FROM advertisements ORDER BY id DESC LIMIT 30")
     await msg.answer(
-        "📢 <b>Reklama boshqaruvi</b>\\nReklama qo‘shish yoki mavjud reklamani yoqish/o‘chirish:",
+        "📢 <b>Reklama boshqaruvi</b>\nReklama qo‘shish yoki mavjud reklamani yoqish/o‘chirish:",
         reply_markup=keyboards.ik([[("➕ Reklama qo‘shish", "ad:add")]])
     )
     for ad in ads:
