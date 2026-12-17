@@ -102,7 +102,7 @@ def _access_label(access, price=0):
         "free": "🆓 Bepul",
         "paid": f"💰 Alohida pullik · {price:,} so‘m",
         "premium": "⭐ Premium tarif",
-        "vip": 
+        "vip": "💎 VIP tarif",
     }.get(access, "🆓 Bepul")
 
 
