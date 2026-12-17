@@ -149,7 +149,8 @@ async def search(msg:Message,state:FSMContext,bot:Bot):
         return
     found=await db.search_movies(query)
     if not found:
-        await msg.answer(texts.NOT_FOUND)
+        not_found=await db.get_setting("not_found_text",texts.NOT_FOUND)
+        await msg.answer(not_found)
     else:
         for movie in found:
             await card(msg,movie)
