@@ -108,7 +108,13 @@ def genre():
     return rk(rows)
 
 def paid():
-    return rk([["🔒 Tekin"],["💎 VIP"],["💰 Pullik"],["❌ Bekor qilish"]])
+    return rk([
+        ["🆓 Bepul — hamma uchun"],
+        ["💰 Alohida pullik — bir martalik"],
+        ["⭐ Premium tarif bilan"],
+        ["💎 VIP tarif bilan"],
+        ["❌ Bekor qilish"]
+    ])
 
 def pay_review(pid):
     return ik([[("✅ Tasdiqlash",f"pay:ok:{pid}"),("❌ Rad etish",f"pay:no:{pid}")]])
