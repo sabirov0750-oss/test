@@ -770,6 +770,39 @@ async def admin_input(msg: Message, state: FSMContext, bot: Bot):
         await msg.answer("✅ Foydalanuvchiga tarif berildi.")
         await state.clear()
 
+    elif action == "ad_title":
+        if not value:
+            await msg.answer("Reklama sarlavhasini kiriting.")
+            return
+        await state.update_data(ad_title=value[:150], action="ad_body")
+        await msg.answer("📢 Reklama matnini yuboring:")
+    elif action == "ad_body":
+        if not value:
+            await msg.answer("Reklama matni bo‘sh bo‘lmasin.")
+            return
+        await state.update_data(ad_body=value[:3500], action="ad_button_text")
+        await msg.answer("🔗 Tugma nomini kiriting yoki tugmasiz reklama uchun «-» yuboring:")
+    elif action == "ad_button_text":
+        if value in {"-", "yo‘q", "yoq"}:
+            await db.create_advertisement(data["ad_title"], data["ad_body"])
+            await msg.answer("✅ Reklama saqlandi va bosh sahifada ko‘rsatiladi.")
+            await state.clear()
+        elif not value:
+            await msg.answer("Tugma nomini kiriting yoki «-» yuboring.")
+        else:
+            await state.update_data(ad_button_text=value[:64], action="ad_button_url")
+            await msg.answer("Tugma ochadigan to‘liq https:// havolani yuboring:")
+    elif action == "ad_button_url":
+        if not value.startswith(("https://", "http://")):
+            await msg.answer("Havola https:// yoki http:// bilan boshlansin.")
+            return
+        await db.create_advertisement(
+            data["ad_title"], data["ad_body"],
+            data["ad_button_text"], value[:1000], "home"
+        )
+        await msg.answer("✅ Reklama va tugma saqlandi. U bosh sahifada ko‘rsatiladi.")
+        await state.clear()
+
     elif action == "bot_text":
         text_key = data.get("text_key")
         if text_key not in {"welcome_text", "help_text", "not_found_text"}:
@@ -1481,15 +1514,47 @@ async def ads_text(msg: Message):
     if not await require_message(msg, "settings"):
         return
     ads = await db._all("SELECT id,title,placement,active FROM advertisements ORDER BY id DESC LIMIT 30")
-    if not ads:
-        await msg.answer("📢 Hozircha reklama qo‘shilmagan. Reklama boshqaruvi uchun alohida yaratish/tahrirlash oynasi kerak.")
-        return
-    lines = ["📢 <b>Reklamalar</b>"]
+    await msg.answer(
+        "📢 <b>Reklama boshqaruvi</b>\\nReklama qo‘shish yoki mavjud reklamani yoqish/o‘chirish:",
+        reply_markup=keyboards.ik([[("➕ Reklama qo‘shish", "ad:add")]])
+    )
     for ad in ads:
-        lines.append(f"#{ad['id']} · {ad.get('title') or 'Nomsiz'} · {ad['placement']} · {'🟢 Faol' if ad['active'] else '⚪ O‘chiq'}")
-    await msg.answer("\n".join(lines))
+        await msg.answer(
+            f"#{ad['id']} · {ad.get('title') or 'Nomsiz'} · {ad['placement']} · {'🟢 Faol' if ad['active'] else '⚪ O‘chiq'}",
+            reply_markup=keyboards.ik([[
+                ("⏸ O‘chirish" if ad["active"] else "▶️ Yoqish", f"ad:toggle:{ad['id']}"),
+                ("🗑 O‘chirish", f"ad:delete:{ad['id']}")
+            ]])
+        )
 
 
+@router.callback_query(F.data.startswith("ad:"))
+async def advertisement_action(call: CallbackQuery, state: FSMContext):
+    if not await require_call(call, "settings"):
+        return
+    parts = call.data.split(":")
+    if len(parts) == 2 and parts[1] == "add":
+        await state.clear()
+        await state.set_state(AdminInput.value)
+        await state.update_data(action="ad_title")
+        await call.message.answer("📢 Reklama sarlavhasini kiriting:")
+    elif len(parts) == 3 and parts[1] in {"toggle", "delete"}:
+        try:
+            ad_id = int(parts[2])
+        except ValueError:
+            return await call.answer("Reklama ID noto‘g‘ri.", show_alert=True)
+        if parts[1] == "delete":
+            await db.delete_advertisement(ad_id)
+            await call.message.answer("🗑 Reklama o‘chirildi.")
+        else:
+            rows = await db._all("SELECT active FROM advertisements WHERE id=?", (ad_id,))
+            if not rows:
+                return await call.answer("Reklama topilmadi.", show_alert=True)
+            await db.set_advertisement_active(ad_id, not bool(rows[0]["active"]))
+            await call.message.answer("✅ Reklama holati yangilandi.")
+    else:
+        return await call.answer("Noto‘g‘ri reklama amali.", show_alert=True)
+    await call.answer()
 
 
 # ── Qo‘shimcha menyular: matnlar, ulashish, katalog va kontent boshqaruvi ──
