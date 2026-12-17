@@ -645,7 +645,7 @@ async def admin_input(msg: Message, state: FSMContext, bot: Bot):
         "movies" if action in {"delete_movie", "part_movie", "part_media", "edit_movie", "edit_title", "movie_price"}
         else "payments" if action == "reject_payment"
         else "channels" if action in {"channel_title", "channel_target"}
-        else "users" if action in {"find_user", "ban_user", "unban_user"}
+        else "users" if action in {"find_user", "ban_user", "unban_user", "grant_premium_uid", "grant_premium_days", "grant_premium_kind"}
         else "settings"
     )
     if not action:
