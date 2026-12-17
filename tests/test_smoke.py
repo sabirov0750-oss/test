@@ -35,6 +35,19 @@ class ProjectSmokeTests(unittest.TestCase):
         names = {handler.callback.__name__ for handler in user.router.callback_query.handlers}
         self.assertIn("search_next", names)
 
+    def test_movie_share_deep_link_payload_round_trip(self):
+        code = "Kino-12 / O'Connor"
+        payload = user.encode_movie_start_payload(code)
+        self.assertIsNotNone(payload)
+        self.assertLessEqual(len(payload), 64)
+        self.assertEqual(user.decode_movie_start_payload(payload), code)
+
+    def test_legacy_movie_start_payload_remains_supported(self):
+        self.assertEqual(user.decode_movie_start_payload("KINO_2026-12"), "KINO_2026-12")
+
+    def test_oversized_movie_code_is_not_linked(self):
+        self.assertIsNone(user.encode_movie_start_payload("X" * 100))
+
     def test_user_navigation_handlers_are_registered(self):
         names = {handler.callback.__name__ for handler in user.router.message.handlers}
         self.assertIn("user_back_text", names)
