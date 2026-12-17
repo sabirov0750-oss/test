@@ -75,3 +75,25 @@ Ushbu branchdagi kodni real token va PostgreSQL bilan sinamasdan “100% tayyor�
 Admin menyusi ReplyKeyboardMarkup ko‘rinishida qayta joylashtirildi: ikki ustunli tugmalar, ayrim muhim bo‘limlar to‘liq qator, pastda Orqaga/Eski-yangi panel. 🎬 Kinolar ichida Kino/Serial/Drama/Anime tanlash, yuklash turi, post yasash, kanal posti, topish/tahrirlash, ro‘yxat va janrlar uchun alohida menyular bor. Majburiy kanallar va Premium/VIP uchun ham alohida tugma panellari yaratildi. Foydalanuvchi menyusi alohida saqlandi.
 
 Dizayn namuna skrinshotlaridagi Telegram standart klaviaturalariga moslangan; Telegram chat ranglari va tugma ko‘rinishini Telegram ilovasi o‘zi belgilaydi. Tugmalar paneli va har bir funksiyaning backend amali bir xil narsa emas: WebApp, Web Panel, reklama sozlamalari, matn/tugma muharriri, kanalga post, adminlar ruxsati va ayrim qo‘shimcha bo‘limlar hali to‘liq funksional qilib yakunlanishi kerak.
+
+
+## 2026-12-17 — tuzatishlar va tekshiruv holati
+
+Ushbu ishchi branchda qo‘shimcha tuzatishlar:
+- Foydalanuvchi menyusidagi FSM holatlari, majburiy obuna va bloklangan foydalanuvchi tekshiruvlari yaxshilandi.
+- Kino yuborishda `file_id` ishlamasa, manba Telegram postidan nusxalash sinab ko‘riladi; asosiy video xatosi boshqa qismlarni yuborishni to‘xtatmaydi.
+- Chek yuborishdan oldin to‘lov holati va summasi tekshiriladi.
+- To‘lovni tasdiqlash va kino/Premium huquqini berish bitta PostgreSQL tranzaksiyasiga o‘tkazildi.
+- Admin panelidagi noto‘g‘ri VIP yorlig‘i va kino kirish turini tanlash tugmalari tuzatildi.
+- Janrlar ro‘yxati, ommaviy kirish turi, yangi kino xabari, matn sozlamalari, ulashish, kanal tartibi va Premium boshqaruvining ayrim amallari ulandi.
+- CI tekshiruvi Python sintaksisi bilan birga asosiy modullar importini ham tekshiradi.
+
+**Hali yakunlanmagan va real muhitda tekshirilishi shart bo‘lgan qismlar:**
+- WebApp katalogi va Web Panel backend/frontend hali yaratilmagan; `WEBAPP_URL` faqat tashqi manzil sozlamasi.
+- Til/sifat variantlarini qo‘shish va foydalanuvchiga tanlatish to‘liq ulanmagan.
+- Reklama yaratish/tahrirlash, dinamik tugma nomlari va pastki menyu muharriri, eski/yangi panel dizayni to‘liq ishlamaydi.
+- Premium kanal/guruhni alohida boshqarish va oldindan muddat tugash eslatmalari yakunlanmagan.
+- Referal mukofoti va to‘liq avtomatik hisob-kitob yo‘q.
+- CI import/sintaksis tekshiruvi Telegram tokeni va haqiqiy PostgreSQL bilan end-to-end sinov o‘rnini bosmaydi.
+
+`main` branchga o‘zgarish kiritilmagan. Yakuniy ishchi branch: `kinobot-final-fixes`.
