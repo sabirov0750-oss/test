@@ -257,5 +257,72 @@ class MovieAdminManagementTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("movie_delete_confirm", names)
         self.assertIn("movie_delete_cancel", names)
 
+
+
+class UserMenuNavigationTests(unittest.IsolatedAsyncioTestCase):
+    @staticmethod
+    def assert_back_keyboard(test_case, markup):
+        labels = {
+            button.text
+            for row in markup.keyboard
+            for button in row
+        }
+        test_case.assertIn("⬅️ Orqaga", labels)
+        test_case.assertIn("🏠 Asosiy menyu", labels)
+
+    async def test_empty_newest_list_shows_navigation(self):
+        msg = AsyncMock()
+        msg.from_user.id = 123
+        with patch("user.gate", new=AsyncMock(return_value=True)), \
+             patch("user.db.new_movies", new=AsyncMock(return_value=[])):
+            await user.newest(msg, AsyncMock(), object())
+        self.assert_back_keyboard(self, msg.answer.await_args.kwargs["reply_markup"])
+
+    async def test_empty_top_list_shows_navigation(self):
+        msg = AsyncMock()
+        msg.from_user.id = 123
+        with patch("user.gate", new=AsyncMock(return_value=True)), \
+             patch("user.db.top_movies", new=AsyncMock(return_value=[])):
+            await user.top(msg, AsyncMock(), object())
+        self.assert_back_keyboard(self, msg.answer.await_args.kwargs["reply_markup"])
+
+    async def test_empty_premium_tariffs_shows_navigation(self):
+        msg = AsyncMock()
+        msg.from_user.id = 123
+        with patch("user.gate", new=AsyncMock(return_value=True)), \
+             patch("user.db.tariffs", new=AsyncMock(return_value=[])):
+            await user.premium(msg, AsyncMock(), object())
+        self.assert_back_keyboard(self, msg.answer.await_args.kwargs["reply_markup"])
+
+    async def test_premium_tariff_list_keeps_reply_navigation_visible(self):
+        msg = AsyncMock()
+        msg.from_user.id = 123
+        tariffs = [{
+            "id": 5, "title": "30 kun", "days": 30,
+            "price": 15000, "kind": "premium",
+        }]
+        with patch("user.gate", new=AsyncMock(return_value=True)), \
+             patch("user.db.tariffs", new=AsyncMock(return_value=tariffs)):
+            await user.premium(msg, AsyncMock(), object())
+        self.assertEqual(msg.answer.await_count, 2)
+        self.assert_back_keyboard(
+            self, msg.answer.await_args_list[0].kwargs["reply_markup"]
+        )
+        inline_markup = msg.answer.await_args_list[1].kwargs["reply_markup"]
+        self.assertEqual(
+            inline_markup.inline_keyboard[0][0].callback_data,
+            "tariff:5",
+        )
+
+    async def test_search_with_no_results_shows_navigation(self):
+        msg = AsyncMock()
+        msg.text = "Unknown film"
+        with patch("user.gate", new=AsyncMock(return_value=True)), \
+             patch("user.db.search_movies", new=AsyncMock(return_value=[])), \
+             patch("user.db.get_setting", new=AsyncMock(return_value="Kino topilmadi")):
+            await user.search(msg, AsyncMock(), object())
+        self.assert_back_keyboard(self, msg.answer.await_args.kwargs["reply_markup"])
+
+
 if __name__ == "__main__":
     unittest.main()
