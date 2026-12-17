@@ -30,6 +30,16 @@ class ProjectSmokeTests(unittest.TestCase):
         self.assertIn("raw_code", names)
         self.assertIn("search", names)
 
+    def test_user_navigation_handlers_are_registered(self):
+        names = {handler.callback.__name__ for handler in user.router.message.handlers}
+        self.assertIn("user_back_text", names)
+        self.assertIn("user_main_text", names)
+
+    def test_main_menu_has_two_buttons_per_row(self):
+        rows = keyboards.main_menu().keyboard
+        self.assertTrue(rows)
+        self.assertTrue(all(1 <= len(row) <= 2 for row in rows))
+
     def test_upload_menu_contains_supported_single_movie_mode(self):
         texts = {
             button.text
