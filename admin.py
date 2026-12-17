@@ -15,7 +15,7 @@ from aiogram.dispatcher.event.bases import SkipHandler
 
 import db
 import keyboards
-from config import OWNER_ID
+from config import OWNER_ID, WEBAPP_URL
 
 router = Router()
 log = logging.getLogger(__name__)
@@ -405,6 +405,18 @@ async def save_movie(msg: Message, state: FSMContext, price: int = 0):
         f"🎬 Nom: {data.get('title') or 'Kiritilmagan'}\n🔐 Kirish: {label}",
         reply_markup=keyboards.movie_saved(mid),
     )
+    if await db.get_setting("new_movie_notifications", "0") == "1":
+        users = await db.all_users()
+        notice = (
+            "🆕 <b>Yangi kino qo‘shildi!</b>\n"
+            f"🎬 {data.get('title') or 'Nomsiz kino'}\n"
+            f"🔢 Kod: <code>{data['code']}</code>"
+        )
+        for user_row in users:
+            try:
+                await msg.bot.send_message(user_row["user_id"], notice)
+            except Exception:
+                log.debug("Yangi kino xabari yuborilmadi: %s", user_row["user_id"])
     await state.clear()
 
 
@@ -716,6 +728,19 @@ async def admin_input(msg: Message, state: FSMContext, bot: Bot):
             except Exception:
                 pass
             await msg.answer("✅ Chek rad etildi.")
+        await state.clear()
+
+    elif action == "bot_text":
+        text_key = data.get("text_key")
+        if text_key not in {"welcome_text", "help_text", "not_found_text"}:
+            await msg.answer("Matn turi topilmadi.")
+            await state.clear()
+            return
+        if not value:
+            await msg.answer("Matn bo‘sh bo‘lmasin.")
+            return
+        await db.set_setting(text_key, value[:4000])
+        await msg.answer("✅ Bot matni yangilandi.")
         await state.clear()
 
     elif action == "tariff_name":
@@ -1295,7 +1320,7 @@ async def broadcast_send(msg: Message, state: FSMContext, bot: Bot):
 
 # ── Kanalga post ────────────────────────────────────────────────────────────
 
-@router.message(F.text == "📬 Kanalga post")
+@router.message(F.text.in_({"📬 Kanalga post", "📢 Kanal posti", "✍️ Post yasash"}))
 async def channel_post_start(msg: Message, state: FSMContext):
     if not await require_message(msg, "broadcast"):
         return
@@ -1335,7 +1360,7 @@ async def channel_post_send(msg: Message, state: FSMContext, bot: Bot):
 
 # ── So‘rovlar va qo‘shimcha menyular ────────────────────────────────────────
 
-@router.message(F.text == "📥 Zayavkalar")
+@router.message(F.text.in_({"📥 Zayavkalar", "✉️ So‘ralgan kinolar"}))
 async def requests_text(msg: Message):
     if not await require_message(msg, "channels"):
         return
@@ -1399,6 +1424,170 @@ async def ads_text(msg: Message):
     for ad in ads:
         lines.append(f"#{ad['id']} · {ad.get('title') or 'Nomsiz'} · {ad['placement']} · {'🟢 Faol' if ad['active'] else '⚪ O‘chiq'}")
     await msg.answer("\n".join(lines))
+
+
+
+
+# ── Qo‘shimcha menyular: matnlar, ulashish, katalog va kontent boshqaruvi ──
+
+@router.message(F.text == "👋 Start xabari")
+async def start_text_settings(msg: Message, state: FSMContext):
+    if not await require_message(msg, "settings"):
+        return
+    await state.clear()
+    await state.set_state(AdminInput.value)
+    await state.update_data(action="bot_text", text_key="welcome_text")
+    await msg.answer("👋 Yangi /start xabarini yuboring. HTML formatidan foydalanishingiz mumkin:")
+
+
+@router.message(F.text == "📝 Bot matnlari")
+async def bot_texts_menu(msg: Message):
+    if not await require_message(msg, "settings"):
+        return
+    await msg.answer(
+        "📝 Qaysi matnni tahrirlaysiz?",
+        reply_markup=keyboards.ik([
+            [("👋 Start xabari", "bottext:welcome_text")],
+            [("ℹ️ Yordam matni", "bottext:help_text")],
+            [("❌ Kino topilmadi matni", "bottext:not_found_text")],
+        ]),
+    )
+
+
+@router.callback_query(F.data.startswith("bottext:"))
+async def bot_text_edit(call: CallbackQuery, state: FSMContext):
+    if not await require_call(call, "settings"):
+        return
+    key = call.data.split(":", 1)[1]
+    if key not in {"welcome_text", "help_text", "not_found_text"}:
+        return await call.answer("Matn turi noto‘g‘ri.", show_alert=True)
+    await state.clear()
+    await state.set_state(AdminInput.value)
+    await state.update_data(action="bot_text", text_key=key)
+    await call.message.answer("Yangi matnni yuboring (HTML qo‘llab-quvvatlanadi):")
+    await call.answer()
+
+
+@router.message(F.text == "↗️ Ulashishga ruxsat")
+async def share_setting_text(msg: Message):
+    if not await require_message(msg, "settings"):
+        return
+    current = await db.get_setting("share_enabled", "0")
+    value = "0" if current == "1" else "1"
+    await db.set_setting("share_enabled", value)
+    await msg.answer("🔗 Kino ulashish funksiyasi: " + ("🟢 Yoqildi" if value == "1" else "⚪ O‘chirildi"))
+
+
+@router.message(F.text == "✨ Qo‘shimcha funksiyalar")
+async def extra_features_text(msg: Message):
+    if not await require_message(msg, "settings"):
+        return
+    share = await db.get_setting("share_enabled", "0")
+    fake = await db.get_setting("fake_subscription", "0")
+    notice = await db.get_setting("new_movie_notifications", "0")
+    await msg.answer(
+        "✨ <b>Qo‘shimcha funksiyalar</b>\n"
+        f"🔗 Ulashish: {'🟢 ON' if share == '1' else '⚪ OFF'}\n"
+        f"🧪 Soxta obuna: {'🟢 ON' if fake == '1' else '⚪ OFF'}\n"
+        f"🆕 Yangi kino xabari: {'🟢 ON' if notice == '1' else '⚪ OFF'}",
+        reply_markup=keyboards.ik([
+            [("🔗 Ulashishni almashtirish", "feature:share")],
+            [("🧪 Soxta obunani almashtirish", "feature:fake")],
+            [("🆕 Yangi kino xabarini almashtirish", "feature:notice")],
+        ]),
+    )
+
+
+@router.callback_query(F.data.startswith("feature:"))
+async def feature_toggle(call: CallbackQuery):
+    if not await require_call(call, "settings"):
+        return
+    key = {
+        "share": "share_enabled",
+        "fake": "fake_subscription",
+        "notice": "new_movie_notifications",
+    }.get(call.data.split(":", 1)[1])
+    if not key:
+        return await call.answer("Funksiya topilmadi.", show_alert=True)
+    value = "0" if await db.get_setting(key, "0") == "1" else "1"
+    await db.set_setting(key, value)
+    await call.answer("Funksiya " + ("yoqildi" if value == "1" else "o‘chirildi"))
+    await call.message.answer(f"✅ Sozlama yangilandi: {'🟢 ON' if value == '1' else '⚪ OFF'}")
+
+
+@router.message(F.text == "🗂 Kino katalogi (Web ilova)")
+async def web_catalog_text(msg: Message):
+    if not await require_message(msg, "settings"):
+        return
+    if WEBAPP_URL:
+        await msg.answer("🗂 Web katalog manzili:\n" + WEBAPP_URL)
+    else:
+        await msg.answer("🗂 Web katalog hali ulanmagan. Hosting Variables ichida WEBAPP_URL manzilini kiriting.")
+
+
+@router.message(F.text == "🏷 Janrlar")
+async def genres_text(msg: Message):
+    if not await require_message(msg, "movies"):
+        return
+    rows = await db._all(
+        "SELECT DISTINCT genre FROM movies WHERE genre IS NOT NULL AND TRIM(genre)<>'' ORDER BY genre"
+    )
+    if not rows:
+        await msg.answer("🏷 Kino bazasida janrlar hali yo‘q.")
+        return
+    await msg.answer("🏷 <b>Kino bazasidagi janrlar:</b>\n" + "\n".join(
+        f"• {row['genre']}" for row in rows
+    ))
+
+
+@router.message(F.text == "🎛 Ommaviy holat")
+async def bulk_access_menu(msg: Message):
+    if not await require_message(msg, "movies"):
+        return
+    await msg.answer(
+        "🎛 Barcha kinolarning kirish turini o‘zgartirish:",
+        reply_markup=keyboards.ik([
+            [("🆓 Barchasini bepul qilish", "bulkaccess:free")],
+            [("⭐ Barchasini Premium qilish", "bulkaccess:premium")],
+            [("💎 Barchasini VIP qilish", "bulkaccess:vip")],
+            [("🔙 Orqaga", "adm:home")],
+        ]),
+    )
+
+
+@router.callback_query(F.data.startswith("bulkaccess:"))
+async def bulk_access_apply(call: CallbackQuery):
+    if not await require_call(call, "movies"):
+        return
+    access = call.data.split(":", 1)[1]
+    if access not in {"free", "premium", "vip"}:
+        return await call.answer("Kirish turi noto‘g‘ri.", show_alert=True)
+    await db._run(
+        "UPDATE movies SET access_type=?, is_paid=FALSE",
+        (access,),
+    )
+    await call.message.answer(
+        "✅ Barcha kinolarning kirish turi yangilandi: " + _access_label(access)
+    )
+    await call.answer("Saqlandi")
+
+
+@router.message(F.text == "🔀 Eski/yangi panel")
+async def panel_mode_text(msg: Message):
+    if not await require_message(msg, "settings"):
+        return
+    await msg.answer(
+        "ℹ️ Hozir loyihada bitta admin panel dizayni faol. Eski panelning alohida ikkinchi dizayni hali kodga qo‘shilmagan."
+    )
+
+
+@router.message(F.text.in_({"🏷 Tugma nomlari", "⌨️ Pastki menyu"}))
+async def menu_customization_status(msg: Message):
+    if not await require_message(msg, "settings"):
+        return
+    await msg.answer(
+        "ℹ️ Tugma nomlari va pastki menyuni dinamik tahrirlash uchun alohida sozlama muharriri hali to‘liq ulanmagan. Hozirgi tugmalar keyboards.py ichidagi standart nomlardan foydalanadi."
+    )
 
 
 # ── Bekor qilish ────────────────────────────────────────────────────────────
