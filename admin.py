@@ -108,17 +108,22 @@ async def add_cover(msg,state):
     await msg.answer("🔐 Kontent turini tanlang:",reply_markup=keyboards.paid())
 @router.message(MovieFlow.access)
 async def access_type(msg,state):
-    choices={"🔒 Tekin":"free","💎 VIP":"vip","💰 Pullik":"paid"}
+    choices={
+        "🆓 Bepul — hamma uchun":"free",
+        "💰 Alohida pullik — bir martalik":"paid",
+        "⭐ Premium tarif bilan":"premium",
+        "💎 VIP tarif bilan":"vip",
+    }
     access=choices.get((msg.text or "").strip())
     if not access:
         await msg.answer("Quyidagi tugmalardan birini tanlang:",reply_markup=keyboards.paid())
         return
     await state.update_data(access=access)
-    if access=="free":
-        await save_movie(msg,state,0)
-    else:
+    if access=="paid":
         await state.set_state(MovieFlow.price)
-        await msg.answer("💰 Narxni so‘mda kiriting:")
+        await msg.answer("💰 Shu kinoni alohida sotib olish narxini so‘mda kiriting:")
+    else:
+        await save_movie(msg,state,0)
 @router.message(MovieFlow.price)
 async def add_price(msg,state):
     try: price=int((msg.text or "").replace(" ",""))
@@ -128,7 +133,8 @@ async def add_price(msg,state):
 async def save_movie(msg,state,price):
     d=await state.get_data()
     mid=await db.add_movie(d["code"],d.get("title"),d.get("year"),d.get("genre"),d.get("description"),d.get("video"),d.get("cover"),d.get("access")!="free",price,d.get("source_chat_id"),d.get("source_message_id"),d.get("access"),d.get("media_type","video"))
-    await msg.answer(f"✅ Kino saqlandi!\nKod: <code>{d['code']}</code>\nNom: {d.get('title') or 'Kiritilmagan'}\n\nAgar shu kodga boshqa qismlar ham bo‘lsa, qo‘shishingiz mumkin.",reply_markup=keyboards.movie_saved(mid))
+    labels={"free":"🆓 Bepul","paid":f"💰 Alohida pullik · {price:,} so‘m","premium":"⭐ Premium tarif","vip":"💎 VIP tarif"}
+    await msg.answer(f"✅ Kino saqlandi!\nKod: <code>{d['code']}</code>\nNom: {d.get('title') or 'Kiritilmagan'}\nKirish turi: {labels.get(d.get('access'),'🆓 Bepul')}\n\nAgar shu kodga boshqa qismlar ham bo‘lsa, qo‘shishingiz mumkin.",reply_markup=keyboards.movie_saved(mid))
     await state.clear()
 
 @router.callback_query(F.data=="m:list")
@@ -137,8 +143,51 @@ async def list_movies(call):
     rows=await db.movie_list(30)
     if not rows: await call.message.answer("Kino bazasi bo‘sh.")
     for m in rows:
-        await call.message.answer(f"🎬 {m.get('title') or 'Nomsiz'}\nKod: <code>{m['code']}</code> · Ko‘rish: {m['views_count']} · {m.get('access_type','free')}")
+        access=m.get("access_type") or "free"
+        if access=="free" and m.get("is_paid"): access="paid"
+        label={"free":"🆓 Bepul","paid":"💰 Alohida pullik","premium":"⭐ Premium","vip":"💎 VIP"}.get(access,access)
+        await call.message.answer(
+            f"🎬 {m.get('title') or 'Nomsiz'}\nKod: <code>{m['code']}</code> · Ko‘rish: {m['views_count']}\nKirish: {label}",
+            reply_markup=keyboards.ik([[("🔐 Kirish turini o‘zgartirish",f"movie:access:{m['id']}")]])
+        )
     await call.answer()
+@router.callback_query(F.data.startswith("movie:access:"))
+async def movie_access_menu(call):
+    if not await allowed(call.from_user.id,"movies"): return await denied(call)
+    mid=int(call.data.rsplit(":",1)[1])
+    m=await db.movie_id(mid)
+    if not m: return await call.answer("Kino topilmadi.",show_alert=True)
+    rows=[
+        [("🆓 Bepul",f"movie:setaccess:{mid}:free")],
+        [("💰 Alohida pullik",f"movie:setaccess:{mid}:paid")],
+        [("⭐ Premium tarif",f"movie:setaccess:{mid}:premium")],
+        [("💎 VIP tarif",f"movie:setaccess:{mid}:vip")],
+    ]
+    await call.message.answer(f"🎬 {m.get('title') or m['code']}\nYangi kirish turini tanlang:",reply_markup=keyboards.ik(rows))
+    await call.answer()
+
+@router.callback_query(F.data.startswith("movie:setaccess:"))
+async def movie_set_access(call,state):
+    if not await allowed(call.from_user.id,"movies"): return await denied(call)
+    _,_,mid,access=call.data.split(":")
+    mid=int(mid)
+    if access not in ("free","paid","premium","vip"):
+        return await call.answer("Noto‘g‘ri kirish turi.",show_alert=True)
+    m=await db.movie_id(mid)
+    if not m: return await call.answer("Kino topilmadi.",show_alert=True)
+    if access=="paid":
+        await state.set_state(AdminInput.value)
+        await state.update_data(action="movie_price",movie_id=mid)
+        await call.message.answer("💰 Ushbu kino uchun yangi bir martalik narxni so‘mda yuboring:")
+        await call.answer()
+        return
+    if access in ("premium","vip"):
+        await db._run("UPDATE movies SET access_type=?,is_paid=TRUE WHERE id=?",(access,mid))
+    else:
+        await db._run("UPDATE movies SET access_type='free',is_paid=FALSE WHERE id=?",(mid,))
+    await call.message.answer("✅ Kino kirish turi yangilandi.")
+    await call.answer("Saqlandi")
+
 @router.callback_query(F.data=="m:delete")
 async def delete_start(call,state):
     if not await allowed(call.from_user.id,"movies"): return await denied(call)
@@ -196,7 +245,11 @@ async def approve(call,bot):
         if t: await db.activate_tariff(p["user_id"],t["days"],t.get("kind","premium"))
     elif p.get("movie_id"):
         await db.grant_movie_access(p["user_id"],p["movie_id"],pid)
-    try: await bot.send_message(p["user_id"],"✅ To‘lov tasdiqlandi. Tarifingiz faollashtirildi. Rahmat!")
+    try:
+        if p.get("tariff_id"):
+            await bot.send_message(p["user_id"],"✅ To‘lovingiz tasdiqlandi! Tanlagan tarifingiz faollashtirildi. Endi tarif muddati davomida tegishli kinolarni ko‘rishingiz mumkin.")
+        else:
+            await bot.send_message(p["user_id"],"✅ To‘lovingiz tasdiqlandi! Sotib olgan kinongiz endi profilingizga biriktirildi. Uni istalgan vaqtda ko‘rishingiz mumkin.")
     except Exception: pass
     await call.message.edit_caption((call.message.caption or "")+"\n\n✅ TASDIQLANDI"); await call.answer("Tasdiqlandi")
 @router.callback_query(F.data.startswith("pay:no:"))
@@ -312,7 +365,7 @@ async def skip_flow(msg,state):
 @router.message(AdminInput.value)
 async def admin_input(msg,state,bot):
     d=await state.get_data(); action=d.get("action"); value=(msg.text or "").strip()
-    permission=("movies" if action in ("delete_movie","part_movie","part_media","edit_movie","edit_title") else
+    permission=("movies" if action in ("delete_movie","part_movie","part_media","edit_movie","edit_title","movie_price") else
                 "payments" if action=="reject_payment" else
                 "channels" if action in ("channel_title","channel_target") else "settings")
     if not await allowed(msg.from_user.id,permission):
@@ -343,6 +396,16 @@ async def admin_input(msg,state,bot):
     elif action=="edit_title":
         await db._run("UPDATE movies SET title=? WHERE id=?",(value,d["movie_id"]))
         await msg.answer("✅ Kino nomi yangilandi."); await state.clear()
+    elif action=="movie_price":
+        try:
+            price=int(value.replace(" ","").replace(",",""))
+            if price<=0: raise ValueError
+        except ValueError:
+            await msg.answer("Narx 0 dan katta butun son bo‘lishi kerak. Qayta yuboring.")
+            return
+        await db._run("UPDATE movies SET price=$1,access_type='paid',is_paid=TRUE WHERE id=$2",(price,d["movie_id"]))
+        await msg.answer(f"✅ Kino alohida pullik qilindi. Yangi narx: <b>{price:,} so‘m</b>.")
+        await state.clear()
     elif action=="reject_payment":
         p=await db.review_payment(d["pid"],msg.from_user.id,"rejected",value)
         if p:

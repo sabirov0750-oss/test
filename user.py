@@ -112,7 +112,7 @@ async def premium(msg,bot):
     if not await gate(msg,bot): return
     ts=await db.tariffs()
     if not ts: await msg.answer("Hozircha tariflar mavjud emas."); return
-    rows=[[(f"{t['title']} — {t['days']} kun / {t['price']:,} so‘m",f"tariff:{t['id']}")] for t in ts]
+    rows=[[(f"{'💎 VIP' if t.get('kind')=='vip' else '⭐ Premium'} · {t['title']} — {t['days']} kun / {t['price']:,} so‘m",f"tariff:{t['id']}")] for t in ts]
     rows.append([("🏠 Asosiy menyu","home")])
     await msg.answer("⭐ Premium yoki VIP tarifini tanlang:",reply_markup=keyboards.ik(rows))
 
@@ -147,18 +147,23 @@ async def watch(call,bot:Bot):
     mid=int(call.data.split(":")[1]); m=await db.movie_id(mid)
     if not m: await call.answer("Kino topilmadi",show_alert=True); return
     u=await db.get_user(call.from_user.id)
-    premium_active=await db.has_premium(call.from_user.id)
-    access=m.get("access_type") or ("premium" if m.get("is_paid") else "free")
-    from datetime import datetime, timezone
-    vip_active=bool(u and u.get("vip_until") and u["vip_until"] > datetime.now(timezone.utc))
+    access=m.get("access_type") or "free"
+    # Eski bazadagi is_paid=True va access_type='free' yozuvlarini pullik deb talqin qilamiz.
+    if access=="free" and m.get("is_paid"):
+        access="paid"
+    premium_active=await db.has_tariff(call.from_user.id,"premium")
+    vip_active=await db.has_tariff(call.from_user.id,"vip")
     if access=="paid" and not await db.has_movie_access(call.from_user.id,mid):
         if not await db.cards():
             await call.message.answer("💳 To‘lov kartasi hozircha sozlanmagan. Admin bilan bog‘laning.")
         else:
             await call.message.answer(f"💰 Bu kino pullik. Narxi: <b>{m.get('price',0):,} so‘m</b>.",reply_markup=keyboards.ik([[("💳 Sotib olish",f"buy_movie:{mid}")]]))
         await call.answer(); return
-    if (access=="premium" and not premium_active) or (access=="vip" and not vip_active):
-        await call.message.answer("💎 Bu kontent uchun mos Premium/VIP tarif kerak. Tarifni tanlash uchun ⭐ Premium bo‘limiga kiring.")
+    if access=="premium" and not premium_active:
+        await call.message.answer("⭐ Bu kino uchun faol Premium tarifi kerak. Tarifni tanlash uchun ⭐ Premium bo‘limiga kiring.")
+        await call.answer(); return
+    if access=="vip" and not vip_active:
+        await call.message.answer("💎 Bu kino uchun faol VIP tarifi kerak. VIP tarifini olish uchun ⭐ Premium bo‘limiga kiring.")
         await call.answer(); return
     sent=False
     try:

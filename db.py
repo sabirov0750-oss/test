@@ -204,11 +204,18 @@ async def activate_tariff(uid,days,kind="premium"):
         await c.execute(f"""UPDATE users SET {col}=GREATEST(COALESCE({col},NOW()),NOW()) + ($1 * INTERVAL '1 day')
         WHERE user_id=$2""",days,uid)
 async def set_vip(uid,days): await activate_tariff(uid,days,"vip")
-async def has_premium(uid):
+async def has_tariff(uid, kind="premium"):
+    """Faqat so‘ralgan tarif turining muddati faol bo‘lsa True qaytaradi."""
     r=await get_user(uid)
     if not r: return False
     from datetime import datetime, timezone
-    return bool(r.get("tariff_until") and r["tariff_until"] > datetime.now(timezone.utc) or r.get("vip_until") and r["vip_until"] > datetime.now(timezone.utc))
+    column = "vip_until" if kind == "vip" else "tariff_until"
+    expires = r.get(column)
+    return bool(expires and expires > datetime.now(timezone.utc))
+
+async def has_premium(uid):
+    """Eski chaqiruvlar uchun: Premium yoki VIP faol bo‘lsa True."""
+    return await has_tariff(uid, "premium") or await has_tariff(uid, "vip")
 async def stats():
     async with POOL.acquire() as c:
         vals=await c.fetchrow("""SELECT
