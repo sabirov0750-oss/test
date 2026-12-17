@@ -66,6 +66,15 @@ async def is_admin_user(uid):
         return True
     return bool(await db.get_admin(uid))
 
+async def show_advertisements(target, placement="home"):
+    ads = await db.active_advertisements(placement)
+    for ad in ads:
+        title = html.escape(str(ad.get("title") or ""))
+        body = html.escape(str(ad.get("body") or ""))
+        text = (f"📢 <b>{title}</b>\\n\\n" if title else "📢 <b>Reklama</b>\\n\\n") + body
+        await target.answer(text, reply_markup=keyboards.advertisement(ad))
+
+
 async def card(target,m):
     title=html.escape(str(m.get("title") or "Nomsiz kino"))
     code=html.escape(str(m.get("code") or ""))
@@ -97,6 +106,7 @@ async def start(msg:Message,bot:Bot):
     if not await gate(msg,bot): return
     welcome=await db.get_setting("welcome_text",texts.WELCOME)
     await msg.answer(welcome,reply_markup=keyboards.main_menu())
+    await show_advertisements(msg, "home")
     # Kino ulashish havolasi /start=KOD orqali ham ishlaydi.
     if start_payload and not start_payload.startswith("ref_"):
         await show_code(msg,start_payload)
@@ -238,6 +248,7 @@ async def sub_check(call:CallbackQuery,bot:Bot,state:FSMContext):
     if await check_subscription(bot,call.from_user.id):
         welcome=await db.get_setting("welcome_text",texts.WELCOME)
         await call.message.answer(welcome,reply_markup=keyboards.main_menu())
+        await show_advertisements(call.message, "home")
         await call.answer("✅ Obuna tasdiqlandi")
     else:
         await call.message.answer(
