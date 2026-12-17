@@ -177,6 +177,8 @@ async def approve(call,bot):
     if p.get("tariff_id"):
         t=next((x for x in await db.tariffs(False) if x["id"]==p["tariff_id"]),None)
         if t: await db.activate_tariff(p["user_id"],t["days"],t.get("kind","premium"))
+    elif p.get("movie_id"):
+        await db.grant_movie_access(p["user_id"],p["movie_id"],pid)
     try: await bot.send_message(p["user_id"],"✅ To‘lov tasdiqlandi. Tarifingiz faollashtirildi. Rahmat!")
     except Exception: pass
     await call.message.edit_caption((call.message.caption or "")+"\n\n✅ TASDIQLANDI"); await call.answer("Tasdiqlandi")
