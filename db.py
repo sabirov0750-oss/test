@@ -508,9 +508,19 @@ async def add_movie(
 
 
 async def get_movie(code):
+    """Kino kodini chetki bo‘sh joylarsiz va harf katta-kichikligidan qat’i nazar topadi."""
+    normalized = str(code or "").strip()
+    if not normalized or len(normalized) > 64:
+        return None
     return await _one(
-        "SELECT * FROM movies WHERE code=?",
-        (code,)
+        """
+        SELECT *
+        FROM movies
+        WHERE UPPER(BTRIM(code)) = UPPER(?)
+        ORDER BY id ASC
+        LIMIT 1
+        """,
+        (normalized,)
     )
 
 
