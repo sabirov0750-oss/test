@@ -102,7 +102,7 @@ def _access_label(access, price=0):
         "free": "🆓 Bepul",
         "paid": f"💰 Alohida pullik · {price:,} so‘m",
         "premium": "⭐ Premium tarif",
-        "vip": "💎 VIP tarif",
+        "vip": 
     }.get(access, "🆓 Bepul")
 
 
@@ -123,13 +123,13 @@ ADMIN_MENU_TEXTS = {
     "💡 Holat o‘zgartirish", "👥 Premium foydalanuvchilar ro‘yxati",
     "📋 Premium tariflar", "➕ Premium berish / Muddatni boshqarish",
     "🔐 Premium kanal / guruh", "⏰ Tugash eslatmasi", "➕ Karta qo‘shish",
-    "🎚 Bitta kodga variantlar",
-    "🎭 Drama",
+    
+    
     "❌ Bekor qilish", "🔢 Kino kodi",
     "🔍 Kino qidirish", "🆕 Yangi kinolar", "🔥 Top kinolar", "⭐️ Premium",
     "👤 Profil", "✍️ Post yasash", "📢 Kanal posti", "🏷 Janrlar",
     "🎛 Ommaviy holat", "🔔 Yangi kino xabari", "✉️ So‘ralgan kinolar",
-    "💎 VIP tarif",
+    
 }
 
 
