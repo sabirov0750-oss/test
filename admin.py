@@ -180,7 +180,10 @@ async def movie_set_access(call,state):
         await call.message.answer("💰 Ushbu kino uchun yangi bir martalik narxni so‘mda yuboring:")
         await call.answer()
         return
-    await db._run("UPDATE movies SET access_type=?,is_paid=TRUE WHERE id=?",(access,mid)) if access in ("premium","vip") else await db._run("UPDATE movies SET access_type='free',is_paid=FALSE WHERE id=?",(mid,))
+    if access in ("premium","vip"):
+        await db._run("UPDATE movies SET access_type=?,is_paid=TRUE WHERE id=?",(access,mid))
+    else:
+        await db._run("UPDATE movies SET access_type='free',is_paid=FALSE WHERE id=?",(mid,))
     await call.message.answer("✅ Kino kirish turi yangilandi.")
     await call.answer("Saqlandi")
 
