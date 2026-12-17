@@ -140,6 +140,12 @@ async def watch(call,bot:Bot):
     access=m.get("access_type") or ("premium" if m.get("is_paid") else "free")
     from datetime import datetime, timezone
     vip_active=bool(u and u.get("vip_until") and u["vip_until"] > datetime.now(timezone.utc))
+    if access=="paid" and not await db.has_movie_access(call.from_user.id,mid):
+        if not await db.cards():
+            await call.message.answer("💳 To‘lov kartasi hozircha sozlanmagan. Admin bilan bog‘laning.")
+        else:
+            await call.message.answer(f"💰 Bu kino pullik. Narxi: <b>{m.get('price',0):,} so‘m</b>.",reply_markup=keyboards.ik([[("💳 Sotib olish",f"buy_movie:{mid}")]]))
+        await call.answer(); return
     if (access=="premium" and not premium_active) or (access=="vip" and not vip_active):
         await call.message.answer("💎 Bu kontent uchun mos Premium/VIP tarif kerak. Tarifni tanlash uchun ⭐ Premium bo‘limiga kiring.")
         await call.answer(); return
@@ -180,6 +186,20 @@ async def watch(call,bot:Bot):
             await call.message.answer("Videoni yuborib bo‘lmadi. Fayl yoki kanal postini qayta biriktiring.")
     await call.answer()
 
+@router.callback_query(F.data.startswith("buy_movie:"))
+async def buy_movie(call,state:FSMContext):
+    mid=int(call.data.split(":")[1]); m=await db.movie_id(mid)
+    if not m: await call.answer("Kino topilmadi.",show_alert=True); return
+    if await db.has_movie_access(call.from_user.id,mid):
+        await call.answer("Bu kino sizda allaqachon mavjud.",show_alert=True); return
+    cards=await db.cards()
+    if not cards: await call.answer("To‘lov kartasi sozlanmagan.",show_alert=True); return
+    await state.set_state(UserFlow.receipt)
+    await state.update_data(movie_id=mid,tariff_id=None,amount=m["price"])
+    for c in cards:
+        await call.message.answer(f"💳 <b>{m.get('title') or 'Kino'}</b>\nKarta: <code>{c['number']}</code>\nEgasi: {c['holder']}\nSumma: <b>{m['price']:,} so‘m</b>\n\nTo‘lovdan so‘ng chek rasmini yuboring.")
+    await call.answer()
+
 @router.callback_query(F.data.startswith("tariff:"))
 async def choose_tariff(call,state:FSMContext):
     tid=int(call.data.split(":")[1]); ts=await db.tariffs(); t=next((x for x in ts if x["id"]==tid),None); cs=await db.cards()
@@ -192,7 +212,7 @@ async def choose_tariff(call,state:FSMContext):
 @router.message(UserFlow.receipt,F.photo)
 async def receipt(msg,state:FSMContext):
     d=await state.get_data()
-    pidrow=await db.payment(msg.from_user.id,d["tariff_id"],None,d["amount"],msg.photo[-1].file_id)
+    pidrow=await db.payment(msg.from_user.id,d.get("tariff_id"),d.get("movie_id"),d["amount"],msg.photo[-1].file_id)
     pid=pidrow["id"]
     admins=await db._all("SELECT user_id FROM admins")
     from config import OWNER_ID
