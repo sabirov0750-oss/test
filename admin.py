@@ -949,10 +949,20 @@ async def admin_input(msg: Message, state: FSMContext, bot: Bot):
         if not file_id and not message_id:
             await msg.answer("❗ Video yuboring, kanal postini forward qiling yoki t.me post havolasini yuboring.")
             return
-        await db.add_part(data["movie_id"], file_id, chat_id, message_id, media_type or "video")
-        parts = await db.parts(data["movie_id"])
-        await msg.answer(f"✅ {len(parts)}-qism saqlandi.", reply_markup=keyboards.movie_saved(data["movie_id"]))
+        try:
+            await db.add_part(
+                data["movie_id"], file_id, chat_id, message_id,
+                media_type or "video"
+            )
+        except Exception:
+            log.exception("Kino qismi bazaga saqlanmadi")
+            await msg.answer("❌ Qism saqlanmadi. Videoni yoki kanal postini qayta yuboring.")
+            return
         await state.clear()
+        await msg.answer(
+            "✅ Qo‘shimcha qism saqlandi.",
+            reply_markup=keyboards.movie_saved(data["movie_id"])
+        )
 
     elif action == "movie_field_edit":
         field = data.get("field")
