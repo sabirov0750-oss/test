@@ -126,7 +126,7 @@ ADMIN_MENU_TEXTS = {
     "🔐 Premium kanal / guruh", "⏰ Tugash eslatmasi", "➕ Karta qo‘shish",
     
     
-    "❌ Bekor qilish", "🔢 Kino kodi",
+    "❌ Bekor qilish", "💬 Oddiy", "📨 Forward", "🔢 Kino kodi",
     "🔍 Kino qidirish", "🆕 Yangi kinolar", "🔥 Top kinolar", "⭐️ Premium",
     "👤 Profil", "✍️ Post yasash", "📢 Kanal posti", "🏷 Janrlar",
     "🎛 Ommaviy holat", "🔔 Yangi kino xabari", "✉️ So‘ralgan kinolar",
@@ -1334,7 +1334,7 @@ async def broadcast_menu_text(msg: Message, state: FSMContext):
     await msg.answer("📨 Xabar qanday yuborilsin?", reply_markup=keyboards.broadcast_types())
 
 
-@router.message(F.text.in_({"📨 Forward"}))
+@router.message(F.text.in_({"💬 Oddiy", "📨 Forward"}))
 async def broadcast_type_text(msg: Message, state: FSMContext):
     if not await require_message(msg, "broadcast"):
         return
