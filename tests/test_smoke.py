@@ -31,6 +31,10 @@ class ProjectSmokeTests(unittest.TestCase):
         self.assertIn("raw_code", names)
         self.assertIn("search", names)
 
+    def test_search_pagination_callback_is_registered(self):
+        names = {handler.callback.__name__ for handler in user.router.callback_query.handlers}
+        self.assertIn("search_next", names)
+
     def test_user_navigation_handlers_are_registered(self):
         names = {handler.callback.__name__ for handler in user.router.message.handlers}
         self.assertIn("user_back_text", names)
@@ -98,3 +102,38 @@ class PublicMenuAccessTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class MovieDeliveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_search_query_is_parameterized_and_paginated(self):
+        fake_rows = [{"id": 1, "code": "A1", "title": "Film"}]
+        with patch("db._all", new=AsyncMock(return_value=fake_rows)) as query:
+            rows = await db.search_movies("O'Connor", limit=7, offset=21)
+        self.assertEqual(rows, fake_rows)
+        sql, params = query.await_args.args
+        self.assertIn("ILIKE ?", sql)
+        self.assertEqual(params, ("%O'Connor%", "%O'Connor%", 7, 21))
+
+    async def test_source_post_part_keeps_part_number_caption(self):
+        bot = AsyncMock()
+        ok = await user._deliver_record(
+            bot, 123, {"source_chat_id": -100123, "source_message_id": 55},
+            protect=True, part_no=2
+        )
+        self.assertTrue(ok)
+        kwargs = bot.copy_message.await_args.kwargs
+        self.assertEqual(kwargs["caption"], "2-qism")
+        self.assertTrue(kwargs["protect_content"])
+
+    async def test_invalid_file_id_falls_back_to_source_post(self):
+        bot = AsyncMock()
+        bot.send_video.side_effect = RuntimeError("invalid file id")
+        ok = await user._deliver_record(
+            bot, 123,
+            {"video_file_id": "broken-id", "media_type": "video",
+             "source_chat_id": -100123, "source_message_id": 55},
+            protect=False,
+        )
+        self.assertTrue(ok)
+        bot.send_video.assert_awaited_once()
+        bot.copy_message.assert_awaited_once()
+
