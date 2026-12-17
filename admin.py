@@ -252,13 +252,20 @@ async def broadcast_start(call,state):
 
 @router.message(AdminInput.broadcast)
 async def broadcast_send(msg,state,bot):
-    if not await allowed(msg.from_user.id,"broadcast"): await state.clear(); return
+    if not await allowed(msg.from_user.id,"broadcast"):
+        await state.clear(); return
+    data=await state.get_data()
+    mode=data.get("broadcast_mode","💬 Oddiy")
     users=await db.all_users(); sent=failed=0
     for u in users:
         try:
-            await bot.copy_message(u["user_id"],msg.chat.id,msg.message_id)
+            if mode=="📨 Forward":
+                await bot.forward_message(u["user_id"],msg.chat.id,msg.message_id)
+            else:
+                await bot.copy_message(u["user_id"],msg.chat.id,msg.message_id)
             sent+=1
-        except Exception: failed+=1
+        except Exception:
+            failed+=1
     await msg.answer(f"📣 Yuborish yakunlandi.\n✅ Yuborildi: {sent}\n⚠️ Yuborilmadi: {failed}")
     await state.clear()
 
