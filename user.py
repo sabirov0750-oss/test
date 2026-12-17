@@ -496,15 +496,25 @@ async def watch(call:CallbackQuery,bot:Bot):
 
     sent=False
     failed_parts=0
-    # Asosiy video xato bersa ham alohida qismlar yuborilishi davom etadi.
-    if movie.get("video_file_id") or (movie.get("source_chat_id") and movie.get("source_message_id")):
-        sent=await _deliver_record(
-            bot,call.from_user.id,movie,access!="free"
-        )
     parts=await db.parts(mid)
-    for part in parts:
+    has_main_media=bool(
+        movie.get("video_file_id")
+        or (movie.get("source_chat_id") and movie.get("source_message_id"))
+    )
+
+    # Asosiy video qo‘shimcha qismlar bilan birga bo‘lsa, u 1-qism hisoblanadi.
+    if has_main_media:
+        sent=await _deliver_record(
+            bot,call.from_user.id,movie,access!="free",
+            part_no=1 if parts else None
+        )
+
+    # Tartibni DB dagi part_no bo‘yicha saqlaymiz, ko‘rsatiladigan raqamni esa
+    # har safar 1 dan ketma-ket beramiz (o‘chirilgan qismlardan keyin ham).
+    for index,part in enumerate(parts,start=1):
+        display_part_no=index+1 if has_main_media else index
         ok=await _deliver_record(
-            bot,call.from_user.id,part,access!="free",part.get("part_no")
+            bot,call.from_user.id,part,access!="free",display_part_no
         )
         if ok:
             sent=True
