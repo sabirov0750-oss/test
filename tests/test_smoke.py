@@ -115,6 +115,20 @@ class PublicMenuAccessTests(unittest.IsolatedAsyncioTestCase):
 
 
 class MovieDeliveryTests(unittest.IsolatedAsyncioTestCase):
+
+    async def test_movie_card_sends_description_separately_from_poster_caption(self):
+        target = AsyncMock()
+        movie = {
+            "id": 9, "code": "A9", "title": "Long title",
+            "cover_file_id": "poster-file", "description": "D" * 1200,
+        }
+        with patch("user.db.get_setting", new=AsyncMock(return_value="0")):
+            await user.card(target, movie)
+        caption = target.answer_photo.await_args.kwargs["caption"]
+        self.assertLess(len(caption), 1024)
+        self.assertNotIn("Tavsif:", caption)
+        target.answer.assert_awaited_once()
+        self.assertTrue(target.answer.await_args.args[0].startswith("📄 <b>Tavsif:</b>"))
     async def test_search_query_is_parameterized_and_paginated(self):
         fake_rows = [{"id": 1, "code": "A1", "title": "Film"}]
         with patch("db._all", new=AsyncMock(return_value=fake_rows)) as query:
