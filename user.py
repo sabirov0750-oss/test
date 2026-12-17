@@ -145,23 +145,39 @@ async def watch(call,bot:Bot):
         await call.answer(); return
     sent=False
     try:
-        if m.get("source_chat_id") and m.get("source_message_id"):
+        # Saqlangan Telegram file_id manba kanalga bog‘liq emas; avval shuni ishlatamiz.
+        if m.get("video_file_id"):
+            if m.get("media_type")=="document":
+                await bot.send_document(call.from_user.id,m["video_file_id"],protect_content=access!="free")
+            else:
+                await bot.send_video(call.from_user.id,m["video_file_id"],protect_content=access!="free")
+            sent=True
+        elif m.get("source_chat_id") and m.get("source_message_id"):
             await bot.copy_message(call.from_user.id,m["source_chat_id"],m["source_message_id"],protect_content=access!="free")
             sent=True
-        elif m.get("video_file_id"):
-            await bot.send_video(call.from_user.id,m["video_file_id"],protect_content=access!="free")
-            sent=True
         for p in await db.parts(mid):
-            if p.get("source_chat_id") and p.get("source_message_id"):
-                await bot.copy_message(call.from_user.id,p["source_chat_id"],p["source_message_id"],protect_content=access!="free")
-                sent=True
-            elif p.get("video_file_id"):
-                await bot.send_video(call.from_user.id,p["video_file_id"],caption=f"{p['part_no']}-qism",protect_content=access!="free")
-                sent=True
+            try:
+                if p.get("video_file_id"):
+                    await bot.send_video(call.from_user.id,p["video_file_id"],caption=f"{p['part_no']}-qism",protect_content=access!="free")
+                    sent=True
+                elif p.get("source_chat_id") and p.get("source_message_id"):
+                    await bot.copy_message(call.from_user.id,p["source_chat_id"],p["source_message_id"],protect_content=access!="free")
+                    sent=True
+            except Exception:
+                # Bir qismdagi xato qolgan qismlarni yuborishni to‘xtatmasin.
+                continue
         if sent: await db.record_view(call.from_user.id,mid)
         else: await call.message.answer("Bu kinoga hali video biriktirilmagan.")
     except Exception:
-        await call.message.answer("Videoni yuborishda xatolik. Manba kanalga bot admin sifatida qo‘shilganini tekshiring.")
+        # file_id ishlamasa, kanal postidan nusxa olishga urinib ko‘ramiz.
+        if m.get("source_chat_id") and m.get("source_message_id") and m.get("video_file_id"):
+            try:
+                await bot.copy_message(call.from_user.id,m["source_chat_id"],m["source_message_id"],protect_content=access!="free")
+                await db.record_view(call.from_user.id,mid)
+            except Exception:
+                await call.message.answer("Videoni yuborib bo‘lmadi. Fayl yoki kanal postini qayta biriktiring.")
+        else:
+            await call.message.answer("Videoni yuborib bo‘lmadi. Fayl yoki kanal postini qayta biriktiring.")
     await call.answer()
 
 @router.callback_query(F.data.startswith("tariff:"))
