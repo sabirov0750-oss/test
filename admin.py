@@ -581,41 +581,177 @@ async def add_price(msg: Message, state: FSMContext):
     await save_movie(msg, state, price)
 
 
+async def send_movie_admin_list(target, offset: int = 0):
+    rows = await db.movie_list(11, offset)
+    if not rows and offset == 0:
+        await target.answer("📋 Kino bazasi hozircha bo‘sh.", reply_markup=keyboards.movie_admin())
+        return
+    if not rows:
+        await target.answer("Bu sahifada boshqa kino yo‘q.")
+        return
+    has_more = len(rows) > 10
+    page = rows[:10]
+    for movie in page:
+        access = movie.get("access_type") or "free"
+        if access == "free" and movie.get("is_paid"):
+            access = "paid"
+        title = html.escape(str(movie.get("title") or "Nomsiz kino"))
+        code = html.escape(str(movie.get("code") or ""))
+        await target.answer(
+            f"🎬 <b>{title}</b>\n🔢 Kod: <code>{code}</code>\n"
+            f"👁 Ko‘rish: {int(movie.get('views_count') or 0)}\n"
+            f"🔐 {_access_label(access, int(movie.get('price') or 0))}",
+            reply_markup=keyboards.ik([
+                [
+                    ("✏️ Tahrirlash", f"movie:edit:{movie['id']}"),
+                    ("🔐 Kirish turi", f"movie:access:{movie['id']}")
+                ],
+                [
+                    ("➕ Qism", f"part:add:{movie['id']}"),
+                    ("🗑 O‘chirish", f"movie:delete:{movie['id']}")
+                ]
+            ]),
+        )
+    navigation = []
+    if offset > 0:
+        navigation.append(("⬅️ Oldingi sahifa", f"movie:list:{max(0, offset-10)}"))
+    if has_more:
+        navigation.append(("Keyingi sahifa ➡️", f"movie:list:{offset+10}"))
+    if navigation:
+        await target.answer(
+            f"📋 Kino ro‘yxati · {offset+1}–{offset+len(page)}",
+            reply_markup=keyboards.ik([navigation]),
+        )
+
+
 @router.message(F.text == "📋 Kinolar ro‘yxati")
 async def movies_list_text(msg: Message):
     if not await require_message(msg, "movies"):
         return
-    rows = await db.movie_list(30)
-    if not rows:
-        await msg.answer("📋 Kino bazasi hozircha bo‘sh.", reply_markup=keyboards.movie_admin())
-        return
-    for movie in rows:
-        access = movie.get("access_type") or "free"
-        if access == "free" and movie.get("is_paid"):
-            access = "paid"
-        await msg.answer(
-            f"🎬 {movie.get('title') or 'Nomsiz'}\n🔢 Kod: <code>{movie['code']}</code>\n"
-            f"👁 Ko‘rish: {movie.get('views_count', 0)}\n🔐 {_access_label(access, movie.get('price', 0))}",
-            reply_markup=keyboards.ik([[("🔐 Kirish turini o‘zgartirish", f"movie:access:{movie['id']}")]]),
-        )
+    await send_movie_admin_list(msg, 0)
 
 
 @router.callback_query(F.data == "m:list")
 async def list_movies_callback(call: CallbackQuery):
     if not await require_call(call, "movies"):
         return
-    rows = await db.movie_list(30)
-    if not rows:
-        await call.message.answer("Kino bazasi bo‘sh.")
-    for movie in rows:
-        access = movie.get("access_type") or "free"
-        if access == "free" and movie.get("is_paid"):
-            access = "paid"
-        await call.message.answer(
-            f"🎬 {movie.get('title') or 'Nomsiz'}\nKod: <code>{movie['code']}</code> · "
-            f"Ko‘rish: {movie.get('views_count', 0)}\nKirish: {_access_label(access, movie.get('price', 0))}",
-            reply_markup=keyboards.ik([[("🔐 Kirish turini o‘zgartirish", f"movie:access:{movie['id']}")]]),
-        )
+    await send_movie_admin_list(call.message, 0)
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("movie:list:"))
+async def movie_list_page(call: CallbackQuery):
+    if not await require_call(call, "movies"):
+        return
+    try:
+        offset = int(call.data.rsplit(":", 1)[1])
+        if offset < 0 or offset > 1_000_000:
+            raise ValueError
+    except ValueError:
+        return await call.answer("Sahifa raqami noto‘g‘ri.", show_alert=True)
+    await send_movie_admin_list(call.message, offset)
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("movie:edit:"))
+async def movie_edit_menu(call: CallbackQuery, state: FSMContext):
+    if not await require_call(call, "movies"):
+        return
+    try:
+        mid = int(call.data.rsplit(":", 1)[1])
+    except ValueError:
+        return await call.answer("Kino ID noto‘g‘ri.", show_alert=True)
+    movie = await db.movie_id(mid)
+    if not movie:
+        return await call.answer("Kino topilmadi.", show_alert=True)
+    title = html.escape(str(movie.get("title") or movie.get("code") or "Kino"))
+    await call.message.answer(
+        f"✏️ <b>{title}</b>\nQaysi ma’lumotni tahrirlaymiz?",
+        reply_markup=keyboards.ik([
+            [("🎬 Nomi", f"movie:editfield:{mid}:title"), ("📅 Yili", f"movie:editfield:{mid}:year")],
+            [("🎭 Janri", f"movie:editfield:{mid}:genre"), ("📄 Tavsifi", f"movie:editfield:{mid}:description")],
+            [("🖼 Poster", f"movie:editfield:{mid}:cover"), ("🎥 Asosiy video", f"movie:editfield:{mid}:media")],
+        ]),
+    )
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("movie:editfield:"))
+async def movie_edit_field(call: CallbackQuery, state: FSMContext):
+    if not await require_call(call, "movies"):
+        return
+    parts = call.data.split(":")
+    if len(parts) != 4:
+        return await call.answer("Tahrirlash so‘rovi noto‘g‘ri.", show_alert=True)
+    try:
+        mid = int(parts[2])
+    except ValueError:
+        return await call.answer("Kino ID noto‘g‘ri.", show_alert=True)
+    field = parts[3]
+    if field not in {"title", "year", "genre", "description", "cover", "media"}:
+        return await call.answer("Tahrirlash maydoni topilmadi.", show_alert=True)
+    movie = await db.movie_id(mid)
+    if not movie:
+        return await call.answer("Kino topilmadi.", show_alert=True)
+    await state.clear()
+    await state.set_state(AdminInput.value)
+    action = "movie_field_media" if field in {"cover", "media"} else "movie_field_edit"
+    await state.update_data(action=action, movie_id=mid, field=field)
+    prompts = {
+        "title": "🎬 Yangi kino nomini yuboring (250 belgigacha):",
+        "year": "📅 Yangi yilni yuboring (masalan, 2025 yoki 2020-2025):",
+        "genre": "🎭 Yangi janrni yuboring (80 belgigacha):",
+        "description": "📄 Yangi tavsifni yuboring (3500 belgigacha). Bo‘shatish uchun «-» yuboring:",
+        "cover": "🖼 Yangi poster rasmini yuboring:",
+        "media": "🎥 Yangi video fayl, Telegram kanal postini forward qiling yoki t.me post havolasini yuboring:",
+    }
+    await call.message.answer(prompts[field])
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("movie:delete:"))
+async def movie_delete_confirm_menu(call: CallbackQuery):
+    if not await require_call(call, "movies"):
+        return
+    try:
+        mid = int(call.data.rsplit(":", 1)[1])
+    except ValueError:
+        return await call.answer("Kino ID noto‘g‘ri.", show_alert=True)
+    movie = await db.movie_id(mid)
+    if not movie:
+        return await call.answer("Kino topilmadi.", show_alert=True)
+    title = html.escape(str(movie.get("title") or movie.get("code") or "Kino"))
+    await call.message.answer(
+        f"⚠️ <b>{title}</b> va uning barcha qismlarini o‘chirishni tasdiqlaysizmi?",
+        reply_markup=keyboards.ik([[
+            ("✅ Ha, o‘chirish", f"movie:deleteconfirm:{mid}"),
+            ("❌ Bekor qilish", f"movie:deletecancel:{mid}")
+        ]]),
+    )
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("movie:deleteconfirm:"))
+async def movie_delete_confirm(call: CallbackQuery):
+    if not await require_call(call, "movies"):
+        return
+    try:
+        mid = int(call.data.rsplit(":", 1)[1])
+    except ValueError:
+        return await call.answer("Kino ID noto‘g‘ri.", show_alert=True)
+    movie = await db.movie_id(mid)
+    if not movie:
+        return await call.answer("Kino avval o‘chirilgan yoki topilmadi.", show_alert=True)
+    await db.delete_movie(mid)
+    await call.message.edit_text("🗑 Kino va unga bog‘langan qismlar muvaffaqiyatli o‘chirildi.", reply_markup=None)
+    await call.answer("Kino o‘chirildi")
+
+
+@router.callback_query(F.data.startswith("movie:deletecancel:"))
+async def movie_delete_cancel(call: CallbackQuery):
+    if not await require_call(call, "movies"):
+        return
+    await call.message.edit_text("✅ O‘chirish bekor qilindi.", reply_markup=None)
     await call.answer()
 
 
@@ -764,14 +900,14 @@ async def part_done(call: CallbackQuery, state: FSMContext):
 async def admin_input(msg: Message, state: FSMContext, bot: Bot):
     if not msg.text:
         data = await state.get_data()
-        if data.get("action") not in {"part_media"}:
+        if data.get("action") not in {"part_media", "movie_field_media"}:
             await msg.answer("Iltimos, matn yuboring.")
             return
     data = await state.get_data()
     action = data.get("action")
     value = (msg.text or "").strip()
     permission = (
-        "movies" if action in {"delete_movie", "part_movie", "part_media", "edit_movie", "edit_title", "movie_price"}
+        "movies" if action in {"delete_movie", "part_movie", "part_media", "edit_movie", "edit_title", "movie_price", "movie_field_edit", "movie_field_media"}
         else "payments" if action == "reject_payment"
         else "channels" if action in {"channel_title", "channel_target"}
         else "users" if action in {"find_user", "ban_user", "unban_user", "grant_premium_uid", "grant_premium_days", "grant_premium_kind"}
@@ -790,8 +926,14 @@ async def admin_input(msg: Message, state: FSMContext, bot: Bot):
         if not movie:
             await msg.answer("❌ Bunday kino kodi topilmadi. Qayta yuboring yoki bekor qiling.")
             return
-        await db.delete_movie(movie["id"])
-        await msg.answer("🗑 Kino va unga bog‘langan qismlar o‘chirildi.", reply_markup=keyboards.movie_admin())
+        title = html.escape(str(movie.get("title") or movie.get("code") or "Kino"))
+        await msg.answer(
+            f"⚠️ <b>{title}</b> va barcha qismlarini o‘chirishni tasdiqlaysizmi?",
+            reply_markup=keyboards.ik([[
+                ("✅ Ha, o‘chirish", f"movie:deleteconfirm:{movie['id']}"),
+                ("❌ Bekor qilish", f"movie:deletecancel:{movie['id']}")
+            ]]),
+        )
         await state.clear()
 
     elif action == "part_movie":
@@ -810,6 +952,64 @@ async def admin_input(msg: Message, state: FSMContext, bot: Bot):
         await db.add_part(data["movie_id"], file_id, chat_id, message_id, media_type or "video")
         parts = await db.parts(data["movie_id"])
         await msg.answer(f"✅ {len(parts)}-qism saqlandi.", reply_markup=keyboards.movie_saved(data["movie_id"]))
+        await state.clear()
+
+    elif action == "movie_field_edit":
+        field = data.get("field")
+        if field not in {"title", "year", "genre", "description"}:
+            await state.clear()
+            await msg.answer("❌ Tahrirlash maydoni noto‘g‘ri.")
+            return
+        movie = await db.movie_id(data["movie_id"])
+        if not movie:
+            await state.clear()
+            await msg.answer("❌ Kino topilmadi.")
+            return
+        if field == "title":
+            if not value or len(value) > 250:
+                await msg.answer("Kino nomi bo‘sh bo‘lmasin va 250 belgidan oshmasin.")
+                return
+            new_value = value
+        elif field == "year":
+            if value and not re.fullmatch(r"[0-9]{4}(?:[-–][0-9]{4})?", value):
+                await msg.answer("Yilni 2025 yoki 2020-2025 shaklida kiriting.")
+                return
+            new_value = value or None
+        elif field == "genre":
+            if not value or len(value) > 80:
+                await msg.answer("Janr 1–80 belgi orasida bo‘lsin.")
+                return
+            new_value = value.removeprefix("🎭 ").strip()[:80]
+        else:
+            new_value = None if value == "-" else value
+            if new_value and len(new_value) > 3500:
+                await msg.answer("Tavsif 3500 belgidan oshmasin.")
+                return
+        await db._run(f"UPDATE movies SET {field}=? WHERE id=?", (new_value, data["movie_id"]))
+        await msg.answer("✅ Kino ma’lumoti yangilandi.", reply_markup=keyboards.movie_admin())
+        await state.clear()
+
+    elif action == "movie_field_media":
+        field = data.get("field")
+        if field not in {"cover", "media"}:
+            await state.clear()
+            await msg.answer("❌ Media maydoni noto‘g‘ri.")
+            return
+        if field == "cover":
+            if not msg.photo:
+                await msg.answer("🖼 Poster sifatida rasm yuboring.")
+                return
+            await db._run("UPDATE movies SET cover_file_id=? WHERE id=?", (msg.photo[-1].file_id, data["movie_id"]))
+        else:
+            file_id, media_type, chat_id, message_id = await _resolve_movie_source(msg, bot)
+            if not file_id and not message_id:
+                await msg.answer("🎥 Video, forward qilingan kanal posti yoki t.me post havolasini yuboring.")
+                return
+            await db._run(
+                "UPDATE movies SET video_file_id=?,media_type=?,source_chat_id=?,source_message_id=? WHERE id=?",
+                (file_id, media_type or "video", chat_id, message_id, data["movie_id"]),
+            )
+        await msg.answer("✅ Kino media fayli yangilandi.", reply_markup=keyboards.movie_admin())
         await state.clear()
 
     elif action == "edit_movie":
