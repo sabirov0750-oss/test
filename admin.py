@@ -3,6 +3,7 @@ from aiogram import Router,F,Bot
 from aiogram.types import Message
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
+from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.fsm.state import State,StatesGroup
 import re
 import db,keyboards
@@ -361,6 +362,38 @@ async def skip_flow(msg,state):
     await state.update_data(**{key:value})
     await state.set_state(next_state)
     await msg.answer(prompt,reply_markup=markup)
+
+# Admin paneldagi menyu tugmalari FSM ichidagi matn sifatida qabul qilinmasin.
+# Masalan, karta raqami kiritish bosqichida boshqa bo‘lim tanlansa,
+# eski karta_number holati bekor qilinadi va tegishli menyu handleriga o‘tiladi.
+ADMIN_MENU_TEXTS = {
+    "🎬 Kinolar", "📊 Statistika", "📨 Xabar yuborish", "📬 Kanalga post",
+    "🔎 Foydalanuvchini topish", "🔐 Majburiy kanallar", "📥 Zayavkalar",
+    "💎 Premium/VIP sozlash", "💳 To‘lov tizimlari", "📢 Botdagi reklama",
+    "👋 Start xabari", "📝 Bot matnlari", "🏷 Tugma nomlari", "⌨️ Pastki menyu",
+    "🗂 Kino katalogi (Web ilova)", "↗️ Ulashishga ruxsat", "🔗 Referal",
+    "👮 Adminlar", "✨ Qo‘shimcha funksiyalar", "🌐 Web Panel",
+    "◀️ Orqaga", "⬅️ Orqaga", "🏠 Asosiy menyu", "⬅️ Admin panel",
+    "➕ Kino / Serial / Drama yuklash", "📋 Kinolar ro‘yxati",
+    "🔎 Topish / tahrirlash", "➕ Qism qo‘shish", "🗑 Kino o‘chirish",
+    "➕ Kanal qo‘shish", "📋 Ro‘yxatni ko‘rish", "🗑 Kanalni o‘chirish",
+    "🔀 Tartib", "🌐 Web katalogda obuna: Yoniq", "⚪ Obuna tugmasi ko‘rinishi",
+    "💡 Holat o‘zgartirish", "👥 Premium foydalanuvchilar ro‘yxati",
+    "📋 Premium tariflar", "➕ Premium berish / Muddatni boshqarish",
+    "🔐 Premium kanal / guruh", "⏰ Tugash eslatmasi",
+    "➕ Karta qo‘shish", "📨 Forward", "💬 Oddiy",
+    "📌 Bitta kino", "🎚 Bitta kodga variantlar", "📦 Ko‘p kino (alohida kodlar)",
+    "🎬 Kino", "📺 Serial", "🎭 Drama", "🍥 Anime", "❌ Bekor qilish",
+    "⏭ O‘tkazib yuborish"
+}
+
+@router.message(F.text.in_(ADMIN_MENU_TEXTS))
+async def reset_fsm_before_admin_menu(msg,state):
+    # Menyu tugmasi hech qachon oldingi matn kiritish bosqichiga tushmasin.
+    if await state.get_state():
+        await state.clear()
+    raise SkipHandler
+
 
 @router.message(AdminInput.value)
 async def admin_input(msg,state,bot):
