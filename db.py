@@ -63,6 +63,11 @@ CREATE TABLE IF NOT EXISTS payments (
  reject_reason TEXT, reviewed_by BIGINT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
  reviewed_at TIMESTAMPTZ
 );
+CREATE TABLE IF NOT EXISTS movie_purchases (
+ user_id BIGINT NOT NULL REFERENCES users(user_id), movie_id BIGINT NOT NULL REFERENCES movies(id) ON DELETE CASCADE,
+ payment_id BIGINT REFERENCES payments(id), purchased_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ PRIMARY KEY(user_id,movie_id)
+);
 CREATE TABLE IF NOT EXISTS views (
  id BIGSERIAL PRIMARY KEY, user_id BIGINT, movie_id BIGINT REFERENCES movies(id) ON DELETE SET NULL,
  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -224,3 +229,9 @@ async def close():
     if POOL:
         await POOL.close()
         POOL=None
+
+async def has_movie_access(uid,mid):
+    r=await _one("SELECT 1 AS ok FROM movie_purchases WHERE user_id=? AND movie_id=?",(uid,mid))
+    return bool(r)
+async def grant_movie_access(uid,mid,payment_id=None):
+    await _run("INSERT INTO movie_purchases(user_id,movie_id,payment_id) VALUES(?,?,?) ON CONFLICT(user_id,movie_id) DO NOTHING",(uid,mid,payment_id))
