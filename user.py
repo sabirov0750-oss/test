@@ -97,7 +97,8 @@ async def top(msg,bot):
     for m in rows: await card(msg,m)
 
 @router.message(F.text=="👤 Profil")
-async def profile(msg):
+async def profile(msg,bot):
+    if not await gate(msg,bot): return
     u=await db.get_user(msg.from_user.id)
     premium=u.get("tariff_until").strftime("%d.%m.%Y %H:%M") if u and u.get("tariff_until") else "Faol emas"
     vip=u.get("vip_until").strftime("%d.%m.%Y %H:%M") if u and u.get("vip_until") else "Faol emas"
@@ -107,7 +108,8 @@ async def profile(msg):
 async def help_msg(msg): await msg.answer(texts.HELP,reply_markup=keyboards.back())
 
 @router.message(F.text=="⭐ Premium")
-async def premium(msg):
+async def premium(msg,bot):
+    if not await gate(msg,bot): return
     ts=await db.tariffs()
     if not ts: await msg.answer("Hozircha tariflar mavjud emas."); return
     rows=[[(f"{t['title']} — {t['days']} kun / {t['price']:,} so‘m",f"tariff:{t['id']}")] for t in ts]
@@ -116,10 +118,15 @@ async def premium(msg):
 
 @router.callback_query(F.data=="sub:check")
 async def sub_check(call,bot):
+    u=await db.get_user(call.from_user.id)
+    if u and u.get("is_banned"):
+        await call.answer("Hisobingiz bloklangan.",show_alert=True); return
     if await check_subscription(bot,call.from_user.id):
         await call.message.answer(texts.WELCOME,reply_markup=keyboards.main_menu())
         await call.answer("✅ Obuna tasdiqlandi")
-    else: await call.answer("Hali barcha Telegram kanallarga obuna bo‘lmagansiz.",show_alert=True)
+    else:
+        await call.message.answer("📢 Hali barcha majburiy Telegram kanallarga obuna bo‘lmagansiz.",reply_markup=keyboards.join(await db.get_channels()))
+        await call.answer("Obunani tekshirib bo‘lmadi.",show_alert=True)
 
 @router.callback_query(F.data=="home")
 async def user_home(call):
@@ -131,8 +138,12 @@ async def send_source(bot,chat_id,message_id,user_id,protect=False):
 
 @router.callback_query(F.data.startswith("watch:"))
 async def watch(call,bot:Bot):
+    user=await db.get_user(call.from_user.id)
+    if user and user.get("is_banned"):
+        await call.answer("Hisobingiz bloklangan.",show_alert=True); return
     if not await check_subscription(bot,call.from_user.id):
-        await call.answer("Avval majburiy obunani bajaring.",show_alert=True); return
+        await call.message.answer("📢 Kinoni ko‘rish uchun avval majburiy manbalarga obuna bo‘ling:",reply_markup=keyboards.join(await db.get_channels()))
+        await call.answer("Majburiy obuna kerak.",show_alert=True); return
     mid=int(call.data.split(":")[1]); m=await db.movie_id(mid)
     if not m: await call.answer("Kino topilmadi",show_alert=True); return
     u=await db.get_user(call.from_user.id)
@@ -140,28 +151,67 @@ async def watch(call,bot:Bot):
     access=m.get("access_type") or ("premium" if m.get("is_paid") else "free")
     from datetime import datetime, timezone
     vip_active=bool(u and u.get("vip_until") and u["vip_until"] > datetime.now(timezone.utc))
+    if access=="paid" and not await db.has_movie_access(call.from_user.id,mid):
+        if not await db.cards():
+            await call.message.answer("💳 To‘lov kartasi hozircha sozlanmagan. Admin bilan bog‘laning.")
+        else:
+            await call.message.answer(f"💰 Bu kino pullik. Narxi: <b>{m.get('price',0):,} so‘m</b>.",reply_markup=keyboards.ik([[("💳 Sotib olish",f"buy_movie:{mid}")]]))
+        await call.answer(); return
     if (access=="premium" and not premium_active) or (access=="vip" and not vip_active):
         await call.message.answer("💎 Bu kontent uchun mos Premium/VIP tarif kerak. Tarifni tanlash uchun ⭐ Premium bo‘limiga kiring.")
         await call.answer(); return
     sent=False
     try:
-        if m.get("source_chat_id") and m.get("source_message_id"):
+        # Saqlangan Telegram file_id manba kanalga bog‘liq emas; avval shuni ishlatamiz.
+        if m.get("video_file_id"):
+            if m.get("media_type")=="document":
+                await bot.send_document(call.from_user.id,m["video_file_id"],protect_content=access!="free")
+            else:
+                await bot.send_video(call.from_user.id,m["video_file_id"],protect_content=access!="free")
+            sent=True
+        elif m.get("source_chat_id") and m.get("source_message_id"):
             await bot.copy_message(call.from_user.id,m["source_chat_id"],m["source_message_id"],protect_content=access!="free")
             sent=True
-        elif m.get("video_file_id"):
-            await bot.send_video(call.from_user.id,m["video_file_id"],protect_content=access!="free")
-            sent=True
         for p in await db.parts(mid):
-            if p.get("source_chat_id") and p.get("source_message_id"):
-                await bot.copy_message(call.from_user.id,p["source_chat_id"],p["source_message_id"],protect_content=access!="free")
-                sent=True
-            elif p.get("video_file_id"):
-                await bot.send_video(call.from_user.id,p["video_file_id"],caption=f"{p['part_no']}-qism",protect_content=access!="free")
-                sent=True
+            try:
+                if p.get("video_file_id"):
+                    if p.get("media_type")=="document":
+                        await bot.send_document(call.from_user.id,p["video_file_id"],caption=f"{p['part_no']}-qism",protect_content=access!="free")
+                    else:
+                        await bot.send_video(call.from_user.id,p["video_file_id"],caption=f"{p['part_no']}-qism",protect_content=access!="free")
+                    sent=True
+                elif p.get("source_chat_id") and p.get("source_message_id"):
+                    await bot.copy_message(call.from_user.id,p["source_chat_id"],p["source_message_id"],protect_content=access!="free")
+                    sent=True
+            except Exception:
+                # Bir qismdagi xato qolgan qismlarni yuborishni to‘xtatmasin.
+                continue
         if sent: await db.record_view(call.from_user.id,mid)
         else: await call.message.answer("Bu kinoga hali video biriktirilmagan.")
     except Exception:
-        await call.message.answer("Videoni yuborishda xatolik. Manba kanalga bot admin sifatida qo‘shilganini tekshiring.")
+        # file_id ishlamasa, kanal postidan nusxa olishga urinib ko‘ramiz.
+        if m.get("source_chat_id") and m.get("source_message_id") and m.get("video_file_id"):
+            try:
+                await bot.copy_message(call.from_user.id,m["source_chat_id"],m["source_message_id"],protect_content=access!="free")
+                await db.record_view(call.from_user.id,mid)
+            except Exception:
+                await call.message.answer("Videoni yuborib bo‘lmadi. Fayl yoki kanal postini qayta biriktiring.")
+        else:
+            await call.message.answer("Videoni yuborib bo‘lmadi. Fayl yoki kanal postini qayta biriktiring.")
+    await call.answer()
+
+@router.callback_query(F.data.startswith("buy_movie:"))
+async def buy_movie(call,state:FSMContext):
+    mid=int(call.data.split(":")[1]); m=await db.movie_id(mid)
+    if not m: await call.answer("Kino topilmadi.",show_alert=True); return
+    if await db.has_movie_access(call.from_user.id,mid):
+        await call.answer("Bu kino sizda allaqachon mavjud.",show_alert=True); return
+    cards=await db.cards()
+    if not cards: await call.answer("To‘lov kartasi sozlanmagan.",show_alert=True); return
+    await state.set_state(UserFlow.receipt)
+    await state.update_data(movie_id=mid,tariff_id=None,amount=m["price"])
+    for c in cards:
+        await call.message.answer(f"💳 <b>{m.get('title') or 'Kino'}</b>\nKarta: <code>{c['number']}</code>\nEgasi: {c['holder']}\nSumma: <b>{m['price']:,} so‘m</b>\n\nTo‘lovdan so‘ng chek rasmini yuboring.")
     await call.answer()
 
 @router.callback_query(F.data.startswith("tariff:"))
@@ -176,7 +226,7 @@ async def choose_tariff(call,state:FSMContext):
 @router.message(UserFlow.receipt,F.photo)
 async def receipt(msg,state:FSMContext):
     d=await state.get_data()
-    pidrow=await db.payment(msg.from_user.id,d["tariff_id"],None,d["amount"],msg.photo[-1].file_id)
+    pidrow=await db.payment(msg.from_user.id,d.get("tariff_id"),d.get("movie_id"),d["amount"],msg.photo[-1].file_id)
     pid=pidrow["id"]
     admins=await db._all("SELECT user_id FROM admins")
     from config import OWNER_ID

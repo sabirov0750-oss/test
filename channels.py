@@ -14,6 +14,8 @@ async def check_subscription(bot, uid: int) -> bool:
             member=await bot.get_chat_member(chat_id,uid)
             if member.status in ("left","kicked"):
                 return False
+            if member.status=="restricted" and not getattr(member,"is_member",False):
+                return False
         except Exception:
             return False
     return True

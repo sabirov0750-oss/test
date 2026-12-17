@@ -38,7 +38,7 @@ def movie_admin():
     return rk([
         ["➕ Kino / Serial / Drama yuklash"],
         ["✍️ Post yasash","📢 Kanal posti"],
-        ["🔎 Topish / tahrirlash"],
+        ["🔎 Topish / tahrirlash","➕ Qism qo‘shish"],
         ["📋 Kinolar ro‘yxati","🏷 Janrlar"],
         ["🎛 Ommaviy holat","🔔 Yangi kino xabari"],
         ["✉️ So‘ralgan kinolar"],
@@ -127,3 +127,6 @@ def movie_card(mid):
 
 def user_back():
     return rk([["⬅️ Orqaga","🏠 Asosiy menyu"]])
+
+def movie_saved(mid):
+    return ik([[("➕ Shu kodga yana qism qo‘shish",f"part:add:{mid}")],[("✅ Yakunlash","part:done")]])

@@ -18,20 +18,22 @@ CREATE TABLE IF NOT EXISTS admins (
 CREATE TABLE IF NOT EXISTS movies (
  id BIGSERIAL PRIMARY KEY, code TEXT NOT NULL UNIQUE, title TEXT, year TEXT, genre TEXT,
  description TEXT, video_file_id TEXT, source_chat_id BIGINT, source_message_id BIGINT,
- cover_file_id TEXT, access_type TEXT NOT NULL DEFAULT 'free', is_paid BOOLEAN NOT NULL DEFAULT FALSE,
+ cover_file_id TEXT, media_type TEXT NOT NULL DEFAULT 'video', access_type TEXT NOT NULL DEFAULT 'free', is_paid BOOLEAN NOT NULL DEFAULT FALSE,
  price BIGINT NOT NULL DEFAULT 0, views_count BIGINT NOT NULL DEFAULT 0,
  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 ALTER TABLE movies ADD COLUMN IF NOT EXISTS source_chat_id BIGINT;
 ALTER TABLE movies ADD COLUMN IF NOT EXISTS source_message_id BIGINT;
 ALTER TABLE movies ADD COLUMN IF NOT EXISTS access_type TEXT NOT NULL DEFAULT 'free';
+ALTER TABLE movies ADD COLUMN IF NOT EXISTS media_type TEXT NOT NULL DEFAULT 'video';
 CREATE TABLE IF NOT EXISTS movie_parts (
  id BIGSERIAL PRIMARY KEY, movie_id BIGINT NOT NULL REFERENCES movies(id) ON DELETE CASCADE,
- part_no INTEGER NOT NULL, video_file_id TEXT, source_chat_id BIGINT, source_message_id BIGINT,
+ part_no INTEGER NOT NULL, video_file_id TEXT, media_type TEXT NOT NULL DEFAULT 'video', source_chat_id BIGINT, source_message_id BIGINT,
  UNIQUE(movie_id, part_no)
 );
 ALTER TABLE movie_parts ADD COLUMN IF NOT EXISTS source_chat_id BIGINT;
 ALTER TABLE movie_parts ADD COLUMN IF NOT EXISTS source_message_id BIGINT;
+ALTER TABLE movie_parts ADD COLUMN IF NOT EXISTS media_type TEXT NOT NULL DEFAULT 'video';
 CREATE TABLE IF NOT EXISTS movie_variants (
  id BIGSERIAL PRIMARY KEY, movie_id BIGINT NOT NULL REFERENCES movies(id) ON DELETE CASCADE,
  part_id BIGINT REFERENCES movie_parts(id) ON DELETE CASCADE,
@@ -61,6 +63,11 @@ CREATE TABLE IF NOT EXISTS payments (
  amount BIGINT NOT NULL, receipt_file_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
  reject_reason TEXT, reviewed_by BIGINT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
  reviewed_at TIMESTAMPTZ
+);
+CREATE TABLE IF NOT EXISTS movie_purchases (
+ user_id BIGINT NOT NULL REFERENCES users(user_id), movie_id BIGINT NOT NULL REFERENCES movies(id) ON DELETE CASCADE,
+ payment_id BIGINT REFERENCES payments(id), purchased_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ PRIMARY KEY(user_id,movie_id)
 );
 CREATE TABLE IF NOT EXISTS views (
  id BIGSERIAL PRIMARY KEY, user_id BIGINT, movie_id BIGINT REFERENCES movies(id) ON DELETE SET NULL,
@@ -142,11 +149,11 @@ async def get_user(uid): return await _one("SELECT * FROM users WHERE user_id=?"
 async def all_users(): return await _all("SELECT user_id FROM users WHERE is_banned=FALSE")
 async def ban(uid, reason): await _run("UPDATE users SET is_banned=TRUE,ban_reason=? WHERE user_id=?", (reason,uid))
 async def unban(uid): await _run("UPDATE users SET is_banned=FALSE,ban_reason=NULL WHERE user_id=?", (uid,))
-async def add_movie(code,title,year,genre,description,video,cover,is_paid,price,source_chat_id=None,source_message_id=None,access_type=None):
+async def add_movie(code,title,year,genre,description,video,cover,is_paid,price,source_chat_id=None,source_message_id=None,access_type=None,media_type='video'):
     async with POOL.acquire() as c:
-        row=await c.fetchrow("""INSERT INTO movies(code,title,year,genre,description,video_file_id,cover_file_id,is_paid,price,source_chat_id,source_message_id,access_type)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id""",
-        code,title,year,genre,description,video,cover,bool(is_paid),price,source_chat_id,source_message_id,access_type or ("premium" if is_paid else "free"))
+        row=await c.fetchrow("""INSERT INTO movies(code,title,year,genre,description,video_file_id,cover_file_id,is_paid,price,source_chat_id,source_message_id,access_type,media_type)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id""",
+        code,title,year,genre,description,video,cover,bool(is_paid),price,source_chat_id,source_message_id,access_type or ("premium" if is_paid else "free"),media_type)
         return row["id"]
 async def get_movie(code): return await _one("SELECT * FROM movies WHERE code=?", (code,))
 async def movie_id(mid): return await _one("SELECT * FROM movies WHERE id=?", (mid,))
@@ -160,11 +167,11 @@ async def record_view(uid,mid):
         await c.execute("INSERT INTO views(user_id,movie_id) VALUES($1,$2)",uid,mid)
         await c.execute("UPDATE movies SET views_count=views_count+1 WHERE id=$1",mid)
 async def delete_movie(mid): await _run("DELETE FROM movies WHERE id=?", (mid,))
-async def add_part(mid,file_id=None,source_chat_id=None,source_message_id=None):
+async def add_part(mid,file_id=None,source_chat_id=None,source_message_id=None,media_type='video'):
     async with POOL.acquire() as c:
         n=await c.fetchval("SELECT COALESCE(MAX(part_no),0)+1 FROM movie_parts WHERE movie_id=$1",mid)
-        row=await c.fetchrow("""INSERT INTO movie_parts(movie_id,part_no,video_file_id,source_chat_id,source_message_id)
-        VALUES($1,$2,$3,$4,$5) RETURNING id""",mid,n,file_id,source_chat_id,source_message_id)
+        row=await c.fetchrow("""INSERT INTO movie_parts(movie_id,part_no,video_file_id,source_chat_id,source_message_id,media_type)
+        VALUES($1,$2,$3,$4,$5,$6) RETURNING id""",mid,n,file_id,source_chat_id,source_message_id,media_type)
         return row["id"]
 async def parts(mid): return await _all("SELECT * FROM movie_parts WHERE movie_id=? ORDER BY part_no",(mid,))
 async def get_channels(): return await _all("SELECT * FROM channels WHERE active=TRUE ORDER BY position,id")
@@ -223,3 +230,9 @@ async def close():
     if POOL:
         await POOL.close()
         POOL=None
+
+async def has_movie_access(uid,mid):
+    r=await _one("SELECT 1 AS ok FROM movie_purchases WHERE user_id=? AND movie_id=?",(uid,mid))
+    return bool(r)
+async def grant_movie_access(uid,mid,payment_id=None):
+    await _run("INSERT INTO movie_purchases(user_id,movie_id,payment_id) VALUES(?,?,?) ON CONFLICT(user_id,movie_id) DO NOTHING",(uid,mid,payment_id))

@@ -4,6 +4,7 @@ from aiogram.types import Message
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State,StatesGroup
+import re
 import db,keyboards
 from config import OWNER_ID
 router=Router()
@@ -65,7 +66,7 @@ async def add_media(msg,state):
         source_chat=msg.forward_from_chat.id; source_mid=msg.forward_from_message_id
     if not file and not source_mid:
         await msg.answer("Video fayl yoki Telegram kanal postini forward qiling."); return
-    await state.update_data(video=file.file_id if file else None,source_chat_id=source_chat,source_message_id=source_mid)
+    await state.update_data(video=file.file_id if file else None,media_type=("document" if msg.document else "video"),source_chat_id=source_chat,source_message_id=source_mid)
     await state.set_state(MovieFlow.title); await msg.answer("📝 Kino nomini kiriting yoki ⏭ O‘tkazib yuborish tugmasini bosing:",reply_markup=keyboards.skip())
 
 @router.message(MovieFlow.title)
@@ -126,8 +127,8 @@ async def add_price(msg,state):
     await save_movie(msg,state,price)
 async def save_movie(msg,state,price):
     d=await state.get_data()
-    await db.add_movie(d["code"],d.get("title"),d.get("year"),d.get("genre"),d.get("description"),d.get("video"),d.get("cover"),d.get("access")!="free",price,d.get("source_chat_id"),d.get("source_message_id"),d.get("access"))
-    await msg.answer(f"✅ Kino saqlandi!\nKod: <code>{d['code']}</code>\nNom: {d.get('title') or 'Kiritilmagan'}")
+    mid=await db.add_movie(d["code"],d.get("title"),d.get("year"),d.get("genre"),d.get("description"),d.get("video"),d.get("cover"),d.get("access")!="free",price,d.get("source_chat_id"),d.get("source_message_id"),d.get("access"),d.get("media_type","video"))
+    await msg.answer(f"✅ Kino saqlandi!\nKod: <code>{d['code']}</code>\nNom: {d.get('title') or 'Kiritilmagan'}\n\nAgar shu kodga boshqa qismlar ham bo‘lsa, qo‘shishingiz mumkin.",reply_markup=keyboards.movie_saved(mid))
     await state.clear()
 
 @router.callback_query(F.data=="m:list")
@@ -143,6 +144,22 @@ async def delete_start(call,state):
     if not await allowed(call.from_user.id,"movies"): return await denied(call)
     await state.set_state(AdminInput.value); await state.update_data(action="delete_movie")
     await call.message.answer("O‘chiriladigan kino kodini yuboring:"); await call.answer()
+@router.callback_query(F.data.startswith("part:add:"))
+async def part_add_inline(call,state):
+    if not await allowed(call.from_user.id,"movies"): return await denied(call)
+    mid=int(call.data.rsplit(":",1)[1])
+    if not await db.movie_id(mid): await call.answer("Kino topilmadi.",show_alert=True); return
+    await state.set_state(AdminInput.value)
+    await state.update_data(action="part_media",movie_id=mid)
+    await call.message.answer("Shu kodga navbatdagi qism videosini yoki kanal postini yuboring.")
+    await call.answer()
+
+@router.callback_query(F.data=="part:done")
+async def part_done(call,state):
+    await state.clear()
+    await call.message.answer("✅ Kino qismlari saqlandi.",reply_markup=keyboards.movie_admin())
+    await call.answer()
+
 @router.callback_query(F.data=="m:part")
 async def part_start(call,state):
     if not await allowed(call.from_user.id,"movies"): return await denied(call)
@@ -177,6 +194,8 @@ async def approve(call,bot):
     if p.get("tariff_id"):
         t=next((x for x in await db.tariffs(False) if x["id"]==p["tariff_id"]),None)
         if t: await db.activate_tariff(p["user_id"],t["days"],t.get("kind","premium"))
+    elif p.get("movie_id"):
+        await db.grant_movie_access(p["user_id"],p["movie_id"],pid)
     try: await bot.send_message(p["user_id"],"✅ To‘lov tasdiqlandi. Tarifingiz faollashtirildi. Rahmat!")
     except Exception: pass
     await call.message.edit_caption((call.message.caption or "")+"\n\n✅ TASDIQLANDI"); await call.answer("Tasdiqlandi")
@@ -249,13 +268,20 @@ async def broadcast_start(call,state):
 
 @router.message(AdminInput.broadcast)
 async def broadcast_send(msg,state,bot):
-    if not await allowed(msg.from_user.id,"broadcast"): await state.clear(); return
+    if not await allowed(msg.from_user.id,"broadcast"):
+        await state.clear(); return
+    data=await state.get_data()
+    mode=data.get("broadcast_mode","💬 Oddiy")
     users=await db.all_users(); sent=failed=0
     for u in users:
         try:
-            await bot.copy_message(u["user_id"],msg.chat.id,msg.message_id)
+            if mode=="📨 Forward":
+                await bot.forward_message(u["user_id"],msg.chat.id,msg.message_id)
+            else:
+                await bot.copy_message(u["user_id"],msg.chat.id,msg.message_id)
             sent+=1
-        except Exception: failed+=1
+        except Exception:
+            failed+=1
     await msg.answer(f"📣 Yuborish yakunlandi.\n✅ Yuborildi: {sent}\n⚠️ Yuborilmadi: {failed}")
     await state.clear()
 
@@ -307,7 +333,7 @@ async def admin_input(msg,state,bot):
         chat=o.chat.id if o and getattr(o,"type",None)=="channel" else (msg.forward_from_chat.id if getattr(msg,"forward_from_chat",None) else None)
         mid=o.message_id if o and getattr(o,"type",None)=="channel" else getattr(msg,"forward_from_message_id",None)
         if not f and not mid: await msg.answer("Video yoki kanal posti kerak."); return
-        await db.add_part(d["movie_id"],f.file_id if f else None,chat,mid)
+        await db.add_part(d["movie_id"],f.file_id if f else None,chat,mid,"document" if msg.document else "video")
         await msg.answer("✅ Kino qismi qo‘shildi."); await state.clear()
     elif action=="edit_movie":
         m=await db.get_movie(value)
@@ -348,10 +374,25 @@ async def admin_input(msg,state,bot):
         await state.update_data(title=value,action="channel_target"); await msg.answer("Telegram chat ID yoki to‘liq https:// havolani yuboring:")
     elif action=="channel_target":
         kind=d["kind"]
+        raw=value.strip()
         if kind=="telegram":
-            await db.add_channel(d["title"],value,value if value.startswith("https://") else "https://t.me/"+value.lstrip("@"),"telegram")
+            # A'zolik tekshiruvi uchun t.me URL emas, Telegram chat username yoki -100 ID saqlanadi.
+            target=raw
+            if "t.me/" in raw:
+                tail=raw.split("t.me/",1)[1].split("?",1)[0].strip("/")
+                if tail.startswith("+") or tail.startswith("joinchat/"):
+                    await msg.answer("🔐 Yopiq kanal taklif havolasi a'zolikni tekshirish uchun yetarli emas. Bot admin bo‘lgan kanalning -100... chat ID sini yuboring.")
+                    return
+                target=tail.split("/",1)[0]
+            if target.startswith("@"): target=target[1:]
+            if not (target.startswith("-100") and target[1:].isdigit()) and not re.fullmatch(r"[A-Za-z0-9_]{5,}",target):
+                await msg.answer("Kanal username (@kanal), t.me/kanal havolasi yoki -100... chat ID yuboring.")
+                return
+            chat_id=target if target.startswith("-100") else "@"+target
+            url=raw if raw.startswith(("https://","http://")) else "https://t.me/"+target.lstrip("@")
+            await db.add_channel(d["title"],chat_id,url,"telegram")
         else:
-            url=value if value.startswith("https://") else "https://t.me/"+value.lstrip("@")
+            url=raw if raw.startswith(("https://","http://")) else "https://t.me/"+raw.lstrip("@")
             await db.add_channel(d["title"],None,url,"external" if kind=="external" else "bot")
         await msg.answer("✅ Obuna tugmasi qo‘shildi."); await state.clear()
     else:
@@ -414,6 +455,13 @@ async def find_movie_text(msg,state):
     await state.set_state(AdminInput.value); await state.update_data(action="edit_movie")
     await msg.answer("🔎 Kino kodi yoki nomini yozing — topilgan kino ma’lumotlarini shu yerdan tahrirlaysiz.",reply_markup=keyboards.back())
 
+@router.message(F.text=="➕ Qism qo‘shish")
+async def add_part_text(msg,state):
+    if not await allowed(msg.from_user.id,"movies"): return await msg.answer("⛔ Ruxsat yo‘q.")
+    await state.set_state(AdminInput.value)
+    await state.update_data(action="part_movie")
+    await msg.answer("Qism qo‘shiladigan kino kodini yuboring:",reply_markup=keyboards.back())
+
 @router.message(F.text=="🗑 Kino o‘chirish")
 async def delete_movie_text(msg,state):
     if not await allowed(msg.from_user.id,"movies"): return await msg.answer("⛔ Ruxsat yo‘q.")
@@ -427,10 +475,13 @@ async def channel_root_text(msg):
     await msg.answer(f"🔐 <b>Majburiy obuna kanallari</b>\n\nJami: {len(rows)} ta",reply_markup=keyboards.channel_menu())
 
 @router.message(F.text=="➕ Kanal qo‘shish")
-async def channel_add_text(msg,state):
+async def channel_add_text(msg):
     if not await allowed(msg.from_user.id,"channels"): return await msg.answer("⛔ Ruxsat yo‘q.")
-    await state.set_state(AdminInput.value); await state.update_data(action="channel_title",kind="telegram")
-    await msg.answer("Kanal/guruh tugmasi uchun nom kiriting:",reply_markup=keyboards.back())
+    await msg.answer("Qaysi turdagi obuna manbasini qo‘shamiz?",reply_markup=keyboards.ik([
+        [("📣 Telegram kanal/guruh","channel:telegram")],
+        [("🌐 Oddiy tashqi havola","channel:external")],
+        [("🤖 Telegram bot","channel:bot")]
+    ]))
 
 @router.message(F.text=="📋 Ro‘yxatni ko‘rish")
 async def channel_list_text(msg):
