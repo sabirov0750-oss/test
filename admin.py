@@ -6,6 +6,7 @@ menyu tanlanganda avvalgi kiritish jarayoni bekor qilinadi.
 import re
 import logging
 import asyncio
+import html
 
 from aiogram import Router, F, Bot
 from aiogram.types import Message, CallbackQuery
@@ -107,6 +108,14 @@ def _forward_source(msg: Message):
     if chat and mid:
         return chat.id, mid
     return None, None
+
+
+async def require_movie_flow(msg: Message, state: FSMContext) -> bool:
+    """Har bir kino yuklash bosqichida admin huquqini qayta tekshiradi."""
+    if await require_message(msg, "movies"):
+        return True
+    await state.clear()
+    return False
 
 
 def _video_file(msg: Message):
@@ -276,6 +285,8 @@ async def upload_type_start(msg: Message, state: FSMContext):
 
 @router.message(F.text.in_({"🎬 Kino", "📺 Serial", "🎭 Drama", "🍥 Anime"}))
 async def upload_type_chosen(msg: Message, state: FSMContext):
+    if not await require_movie_flow(msg, state):
+        return
     data = await state.get_data()
     if data.get("action") != "choose_upload_type":
         return
@@ -291,6 +302,8 @@ async def upload_type_chosen(msg: Message, state: FSMContext):
 
 @router.message(F.text.in_({"📌 Bitta kino", "🎚 Bitta kodga variantlar", "📦 Ko‘p kino (alohida kodlar)"}))
 async def upload_mode_chosen(msg: Message, state: FSMContext):
+    if not await require_movie_flow(msg, state):
+        return
     data = await state.get_data()
     if data.get("action") != "choose_upload_mode":
         return
@@ -328,6 +341,8 @@ async def add_code(msg: Message, state: FSMContext):
 
 @router.message(MovieFlow.media)
 async def add_media(msg: Message, state: FSMContext):
+    if not await require_movie_flow(msg, state):
+        return
     file_id, media_type = _video_file(msg)
     chat_id, message_id = _forward_source(msg)
     if not file_id and not message_id:
@@ -343,22 +358,30 @@ async def add_media(msg: Message, state: FSMContext):
 
 @router.message(MovieFlow.title)
 async def add_title(msg: Message, state: FSMContext):
+    if not await require_movie_flow(msg, state):
+        return
     if not msg.text:
         await msg.answer("Kino nomini matn ko‘rinishida yuboring yoki o‘tkazing.")
         return
-    await state.update_data(title=None if msg.text == "⏭ O‘tkazib yuborish" else msg.text.strip())
+    title=None if msg.text == "⏭ O‘tkazib yuborish" else msg.text.strip()
+    if title and len(title)>250:
+        await msg.answer("Kino nomi 250 ta belgidan oshmasin.")
+        return
+    await state.update_data(title=title)
     await state.set_state(MovieFlow.year)
     await msg.answer("📅 Chiqqan yilini kiriting yoki o‘tkazing:", reply_markup=keyboards.skip())
 
 
 @router.message(MovieFlow.year)
 async def add_year(msg: Message, state: FSMContext):
+    if not await require_movie_flow(msg, state):
+        return
     if not msg.text:
         await msg.answer("Yilni matn ko‘rinishida yuboring yoki o‘tkazing.")
         return
     year = None if msg.text == "⏭ O‘tkazib yuborish" else msg.text.strip()
-    if year and (len(year) > 10 or not re.fullmatch(r"[0-9A-Za-z .-]+", year)):
-        await msg.answer("Yilni to‘g‘ri kiriting, masalan: 2025.")
+    if year and not re.fullmatch(r"[0-9]{4}(?:[-–][0-9]{4})?", year):
+        await msg.answer("Yilni 4 raqamda kiriting. Masalan: 2025 yoki 2020-2025.")
         return
     await state.update_data(year=year)
     await state.set_state(MovieFlow.genre)
@@ -367,6 +390,8 @@ async def add_year(msg: Message, state: FSMContext):
 
 @router.message(MovieFlow.genre)
 async def add_genre(msg: Message, state: FSMContext):
+    if not await require_movie_flow(msg, state):
+        return
     value = (msg.text or "").strip()
     data = await state.get_data()
     if not value:
@@ -378,6 +403,9 @@ async def add_genre(msg: Message, state: FSMContext):
         return
     if data.get("awaiting_custom_genre"):
         genre = value
+        if len(genre)>80:
+            await msg.answer("Janr nomi 80 ta belgidan oshmasin.")
+            return
         await state.update_data(awaiting_custom_genre=False)
     elif value in ("⬅️ Orqaga", "◀️ Orqaga"):
         await state.clear()
@@ -392,16 +420,24 @@ async def add_genre(msg: Message, state: FSMContext):
 
 @router.message(MovieFlow.description)
 async def add_desc(msg: Message, state: FSMContext):
+    if not await require_movie_flow(msg, state):
+        return
     if not msg.text:
         await msg.answer("Tavsifni matn ko‘rinishida yuboring yoki o‘tkazing.")
         return
-    await state.update_data(description=None if msg.text == "⏭ O‘tkazib yuborish" else msg.text.strip())
+    description=None if msg.text == "⏭ O‘tkazib yuborish" else msg.text.strip()
+    if description and len(description)>3500:
+        await msg.answer("Tavsif 3500 ta belgidan oshmasin.")
+        return
+    await state.update_data(description=description)
     await state.set_state(MovieFlow.cover)
     await msg.answer("🖼 Poster rasmini yuboring yoki o‘tkazing:", reply_markup=keyboards.skip())
 
 
 @router.message(MovieFlow.cover)
 async def add_cover(msg: Message, state: FSMContext):
+    if not await require_movie_flow(msg, state):
+        return
     cover = msg.photo[-1].file_id if msg.photo else None
     if msg.text != "⏭ O‘tkazib yuborish" and not cover:
         await msg.answer("Poster rasmi yuboring yoki «⏭ O‘tkazib yuborish»ni bosing.")
@@ -412,6 +448,8 @@ async def add_cover(msg: Message, state: FSMContext):
 
 
 async def save_movie(msg: Message, state: FSMContext, price: int = 0):
+    if not await require_movie_flow(msg, state):
+        return
     data = await state.get_data()
     try:
         mid = await db.add_movie(
@@ -428,16 +466,16 @@ async def save_movie(msg: Message, state: FSMContext, price: int = 0):
         return
     label = _access_label(data.get("access"), price)
     await msg.answer(
-        f"✅ <b>Kino saqlandi!</b>\n🔢 Kod: <code>{data['code']}</code>\n"
-        f"🎬 Nom: {data.get('title') or 'Kiritilmagan'}\n🔐 Kirish: {label}",
+        f"✅ <b>Kino saqlandi!</b>\n🔢 Kod: <code>{html.escape(str(data['code']))}</code>\n"
+        f"🎬 Nom: {html.escape(str(data.get('title') or 'Kiritilmagan'))}\n🔐 Kirish: {label}",
         reply_markup=keyboards.movie_saved(mid),
     )
     if await db.get_setting("new_movie_notifications", "0") == "1":
         users = await db.all_users()
         notice = (
             "🆕 <b>Yangi kino qo‘shildi!</b>\n"
-            f"🎬 {data.get('title') or 'Nomsiz kino'}\n"
-            f"🔢 Kod: <code>{data['code']}</code>"
+            f"🎬 {html.escape(str(data.get('title') or 'Nomsiz kino'))}\n"
+            f"🔢 Kod: <code>{html.escape(str(data['code']))}</code>"
         )
         for user_row in users:
             try:
@@ -450,6 +488,8 @@ async def save_movie(msg: Message, state: FSMContext, price: int = 0):
 
 @router.message(MovieFlow.access)
 async def access_type(msg: Message, state: FSMContext):
+    if not await require_movie_flow(msg, state):
+        return
     choices = {
         "🆓 Bepul — hamma uchun": "free",
         "💰 Alohida pullik — bir martalik": "paid",
@@ -470,9 +510,11 @@ async def access_type(msg: Message, state: FSMContext):
 
 @router.message(MovieFlow.price)
 async def add_price(msg: Message, state: FSMContext):
+    if not await require_movie_flow(msg, state):
+        return
     try:
         price = int((msg.text or "").replace(" ", "").replace(",", ""))
-        if price <= 0:
+        if price <= 0 or price > 1_000_000_000_000:
             raise ValueError
     except ValueError:
         await msg.answer("Narx 0 dan katta butun son bo‘lishi kerak. Masalan: 15000.")
@@ -964,6 +1006,8 @@ async def admin_input(msg: Message, state: FSMContext, bot: Bot):
 
 @router.message(F.text == "⏭ O‘tkazib yuborish")
 async def skip_flow(msg: Message, state: FSMContext):
+    if not await require_movie_flow(msg, state):
+        return
     current = await state.get_state()
     transitions = {
         MovieFlow.title.state: (MovieFlow.year, "title", None, "📅 Chiqqan yilini kiriting yoki o‘tkazing:", keyboards.skip()),
