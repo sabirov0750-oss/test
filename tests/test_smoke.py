@@ -192,6 +192,70 @@ class MovieDeliveryTests(unittest.IsolatedAsyncioTestCase):
         bot.send_video.assert_awaited_once()
         bot.copy_message.assert_awaited_once()
 
+class MovieAdminManagementTests(unittest.IsolatedAsyncioTestCase):
+    async def test_movie_admin_list_shows_ten_items_and_next_page(self):
+        rows = [
+            {"id": i, "code": f"K{i}", "title": f"Film {i}", "views_count": 0,
+             "access_type": "free", "price": 0, "is_paid": False}
+            for i in range(1, 12)
+        ]
+        target = AsyncMock()
+        with patch("admin.db.movie_list", new=AsyncMock(return_value=rows)) as movie_list:
+            await admin.send_movie_admin_list(target, 0)
+        movie_list.assert_awaited_once_with(11, 0)
+        self.assertEqual(target.answer.await_count, 11)
+        nav_markup = target.answer.await_args_list[-1].kwargs["reply_markup"]
+        self.assertEqual(
+            nav_markup.inline_keyboard[0][0].callback_data,
+            "movie:list:10",
+        )
+
+    async def test_movie_delete_menu_does_not_delete_before_confirmation(self):
+        call = AsyncMock()
+        call.data = "movie:delete:17"
+        call.from_user.id = 42
+        movie = {"id": 17, "title": "Test Movie", "code": "T17"}
+        with patch("admin.require_call", new=AsyncMock(return_value=True)), \
+             patch("admin.db.movie_id", new=AsyncMock(return_value=movie)), \
+             patch("admin.db.delete_movie", new=AsyncMock()) as delete_movie:
+            await admin.movie_delete_confirm_menu(call)
+        delete_movie.assert_not_awaited()
+        markup = call.message.answer.await_args.kwargs["reply_markup"]
+        self.assertEqual(
+            markup.inline_keyboard[0][0].callback_data,
+            "movie:deleteconfirm:17",
+        )
+
+    async def test_movie_delete_only_runs_after_confirmation(self):
+        call = AsyncMock()
+        call.data = "movie:deleteconfirm:17"
+        call.from_user.id = 42
+        movie = {"id": 17, "title": "Test Movie", "code": "T17"}
+        with patch("admin.require_call", new=AsyncMock(return_value=True)), \
+             patch("admin.db.movie_id", new=AsyncMock(return_value=movie)), \
+             patch("admin.db.delete_movie", new=AsyncMock()) as delete_movie:
+            await admin.movie_delete_confirm(call)
+        delete_movie.assert_awaited_once_with(17)
+        call.message.edit_text.assert_awaited_once()
+
+    async def test_movie_delete_cancel_does_not_delete(self):
+        call = AsyncMock()
+        call.data = "movie:deletecancel:17"
+        call.from_user.id = 42
+        with patch("admin.require_call", new=AsyncMock(return_value=True)), \
+             patch("admin.db.delete_movie", new=AsyncMock()) as delete_movie:
+            await admin.movie_delete_cancel(call)
+        delete_movie.assert_not_awaited()
+        call.message.edit_text.assert_awaited_once()
+
+    def test_movie_management_callbacks_are_registered(self):
+        names = {handler.callback.__name__ for handler in admin.router.callback_query.handlers}
+        self.assertIn("movie_list_page", names)
+        self.assertIn("movie_edit_menu", names)
+        self.assertIn("movie_edit_field", names)
+        self.assertIn("movie_delete_confirm_menu", names)
+        self.assertIn("movie_delete_confirm", names)
+        self.assertIn("movie_delete_cancel", names)
 
 if __name__ == "__main__":
     unittest.main()
