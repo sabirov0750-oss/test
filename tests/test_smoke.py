@@ -9,8 +9,8 @@ import user
 class ProjectSmokeTests(unittest.TestCase):
     def test_sql_placeholder_conversion(self):
         self.assertEqual(
-            db._sql("SELECT ?, '?' AS literal -- ?\\n, ?"),
-            "SELECT $1, '?' AS literal -- ?\\n, $2",
+            db._sql("SELECT ?, '?' AS literal -- ?" + chr(10) + ", ?"),
+            "SELECT $1, '?' AS literal -- ?" + chr(10) + ", $2",
         )
 
     def test_movie_upload_handlers_are_registered(self):
