@@ -1,7 +1,7 @@
 name: Python validation
 on:
   push:
-    branches: [functional-fixes]
+    branches: [functional-fixes, kinobot-final-fixes]
   pull_request:
     branches: [main, master]
 jobs:
