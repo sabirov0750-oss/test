@@ -387,7 +387,7 @@ ADMIN_MENU_TEXTS = {
     "⏭ O‘tkazib yuborish"
 }
 
-@router.message(F.text.in_(ADMIN_MENU_TEXTS))
+@router.message(F.text.in_(ADMIN_MENU_TEXTS) | F.text.startswith("/"))
 async def reset_fsm_before_admin_menu(msg,state):
     # Menyu tugmasi hech qachon oldingi matn kiritish bosqichiga tushmasin.
     if await state.get_state():
