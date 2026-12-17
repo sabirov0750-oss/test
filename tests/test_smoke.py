@@ -259,6 +259,59 @@ class MovieAdminManagementTests(unittest.IsolatedAsyncioTestCase):
 
 
 
+class MoviePlaybackTests(unittest.IsolatedAsyncioTestCase):
+    async def _play(self, movie, parts):
+        call = AsyncMock()
+        call.data = "watch:23"
+        call.from_user.id = 123
+        delivery = AsyncMock(return_value=True)
+        with patch("user.gate_call", new=AsyncMock(return_value=True)), \
+             patch("user.db.movie_id", new=AsyncMock(return_value=movie)), \
+             patch("user.is_admin_user", new=AsyncMock(return_value=True)), \
+             patch("user.db.parts", new=AsyncMock(return_value=parts)), \
+             patch("user._deliver_record", new=delivery), \
+             patch("user.db.record_view", new=AsyncMock()):
+            await user.watch(call, AsyncMock())
+        return delivery.await_args_list
+
+    @staticmethod
+    def delivered_part_numbers(calls):
+        numbers = []
+        for item in calls:
+            if "part_no" in item.kwargs:
+                numbers.append(item.kwargs["part_no"])
+            elif len(item.args) > 4:
+                numbers.append(item.args[4])
+            else:
+                numbers.append(None)
+        return numbers
+
+    async def test_main_video_and_added_parts_are_numbered_from_one(self):
+        movie = {
+            "id": 23, "access_type": "free", "is_paid": False,
+            "video_file_id": "main-video",
+        }
+        parts = [
+            {"part_no": 1, "video_file_id": "part-1"},
+            {"part_no": 2, "video_file_id": "part-2"},
+        ]
+        calls = await self._play(movie, parts)
+        self.assertEqual(self.delivered_part_numbers(calls), [1, 2, 3])
+
+    async def test_parts_without_main_video_start_from_one(self):
+        movie = {
+            "id": 23, "access_type": "free", "is_paid": False,
+            "video_file_id": None, "source_chat_id": None,
+            "source_message_id": None,
+        }
+        parts = [
+            {"part_no": 1, "video_file_id": "part-1"},
+            {"part_no": 2, "video_file_id": "part-2"},
+        ]
+        calls = await self._play(movie, parts)
+        self.assertEqual(self.delivered_part_numbers(calls), [1, 2])
+
+
 class MovieCodeLookupTests(unittest.IsolatedAsyncioTestCase):
     def test_normalized_movie_code_index_is_in_database_schema(self):
         self.assertIn(
