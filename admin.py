@@ -265,8 +265,8 @@ async def cancel_flow(call,state):
     await call.message.answer("❌ Amal bekor qilindi.",reply_markup=keyboards.admin_menu())
     await call.answer()
 
-@router.callback_query(F.data=="skip")
-async def skip_flow(call,state):
+@router.message(F.text=="⏭ O‘tkazib yuborish")
+async def skip_flow(msg,state):
     current=await state.get_state()
     transitions={
         MovieFlow.title.state: (MovieFlow.year,"title",None,"📅 Chiqqan yilini kiriting yoki o‘tkazing:",keyboards.skip()),
@@ -276,12 +276,12 @@ async def skip_flow(call,state):
     }
     item=transitions.get(current)
     if not item:
-        await call.answer("Bu bosqichda o‘tkazib bo‘lmaydi.",show_alert=True); return
+        await msg.answer("Bu bosqichda o‘tkazib bo‘lmaydi.")
+        return
     next_state,key,value,prompt,markup=item
     await state.update_data(**{key:value})
     await state.set_state(next_state)
-    await call.message.answer(prompt,reply_markup=markup)
-    await call.answer("O‘tkazildi.")
+    await msg.answer(prompt,reply_markup=markup)
 
 @router.message(AdminInput.value)
 async def admin_input(msg,state,bot):
