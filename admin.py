@@ -182,7 +182,8 @@ async def admin_back_text(msg: Message, state: FSMContext):
     current = await state.get_state()
     await state.clear()
     if msg.from_user.id != OWNER_ID and not await db.get_admin(msg.from_user.id):
-        await msg.answer("⛔ Admin ruxsati yo‘q.")
+        # Bu tugma foydalanuvchi botidagi ham «Orqaga» navigatsiyasi.
+        await msg.answer("🏠 Asosiy menyu", reply_markup=keyboards.main_menu())
         return
     if current and current.startswith("MovieFlow:"):
         await msg.answer("🎬 Kino boshqaruvi", reply_markup=keyboards.movie_admin())
