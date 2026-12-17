@@ -1744,6 +1744,19 @@ async def premium_channel_status(msg: Message):
     await msg.answer("🔐 Premium kanal/guruhni alohida boshqarish hali majburiy obuna moduliga ulanmagan. Hozirgi majburiy Telegram kanal/guruh sozlamalari «Majburiy kanallar» bo‘limida.")
 
 
+
+@router.message(F.text == "⏰ Tugash eslatmasi")
+async def expiry_notice_toggle(msg: Message):
+    if not await require_message(msg, "settings"):
+        return
+    value = "0" if await db.get_setting("expiry_notifications", "1") == "1" else "1"
+    await db.set_setting("expiry_notifications", value)
+    await msg.answer(
+        "⏰ Premium/VIP muddati tugaganda xabar yuborish: "
+        + ("🟢 Yoqildi" if value == "1" else "⚪ O‘chirildi")
+    )
+
+
 # ── Bekor qilish ────────────────────────────────────────────────────────────
 
 @router.callback_query(F.data == "cancel")
