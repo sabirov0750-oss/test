@@ -978,27 +978,33 @@ async def approve_payment(call: CallbackQuery, bot: Bot):
         pid = int(call.data.rsplit(":", 1)[1])
     except ValueError:
         return await call.answer("Chek ID noto‘g‘ri.", show_alert=True)
-    payment = await db.review_payment(pid, call.from_user.id, "approved")
+
+    try:
+        payment = await db.approve_payment(pid, call.from_user.id)
+    except Exception:
+        log.exception("To‘lovni tasdiqlashda tranzaksiya xatosi")
+        return await call.answer("To‘lovni tasdiqlashda xato. Qayta urinib ko‘ring.", show_alert=True)
     if not payment:
         return await call.answer("Chek topilmadi yoki avval ko‘rib chiqilgan.", show_alert=True)
+
+    if payment.get("tariff_id"):
+        tariff = payment.get("tariff_info") or {}
+        note = (
+            "✅ To‘lovingiz tasdiqlandi!\n"
+            f"{tariff.get('title') or 'Premium'} tarifi "
+            f"{tariff.get('days') or 0} kunga faollashtirildi."
+        )
+    else:
+        note = "✅ To‘lovingiz tasdiqlandi! Sotib olgan kinongiz profilingizga biriktirildi."
     try:
-        if payment.get("tariff_id"):
-            tariffs = await db.tariffs(False)
-            tariff = next((x for x in tariffs if x["id"] == payment["tariff_id"]), None)
-            if not tariff:
-                raise RuntimeError("To‘lovga bog‘langan tarif topilmadi")
-            await db.activate_tariff(payment["user_id"], tariff["days"], tariff.get("kind", "premium"))
-            note = f"✅ To‘lovingiz tasdiqlandi!\n{tariff['title']} tarifi {tariff['days']} kunga faollashtirildi."
-        elif payment.get("movie_id"):
-            await db.grant_movie_access(payment["user_id"], payment["movie_id"], pid)
-            note = "✅ To‘lovingiz tasdiqlandi! Sotib olgan kinongiz profilingizga doimiy biriktirildi."
-        else:
-            note = "✅ To‘lovingiz tasdiqlandi."
         await bot.send_message(payment["user_id"], note)
     except Exception:
-        log.exception("To‘lov tasdiqlangach foydalanuvchiga xabar yuborilmadi yoki xizmat faollashmadi")
+        log.exception("To‘lov tasdiqlangach foydalanuvchiga xabar yuborilmadi")
     try:
-        await call.message.edit_caption((call.message.caption or "") + "\n\n✅ TASDIQLANDI", reply_markup=None)
+        await call.message.edit_caption(
+            (call.message.caption or "") + "\n\n✅ TASDIQLANDI",
+            reply_markup=None,
+        )
     except Exception:
         pass
     await call.answer("To‘lov tasdiqlandi")
