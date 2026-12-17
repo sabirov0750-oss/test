@@ -317,7 +317,7 @@ async def admin_input(msg,state,bot):
         chat=o.chat.id if o and getattr(o,"type",None)=="channel" else (msg.forward_from_chat.id if getattr(msg,"forward_from_chat",None) else None)
         mid=o.message_id if o and getattr(o,"type",None)=="channel" else getattr(msg,"forward_from_message_id",None)
         if not f and not mid: await msg.answer("Video yoki kanal posti kerak."); return
-        await db.add_part(d["movie_id"],f.file_id if f else None,chat,mid)
+        await db.add_part(d["movie_id"],f.file_id if f else None,chat,mid,"document" if msg.document else "video")
         await msg.answer("✅ Kino qismi qo‘shildi."); await state.clear()
     elif action=="edit_movie":
         m=await db.get_movie(value)
@@ -438,6 +438,13 @@ async def find_movie_text(msg,state):
     if not await allowed(msg.from_user.id,"movies"): return await msg.answer("⛔ Ruxsat yo‘q.")
     await state.set_state(AdminInput.value); await state.update_data(action="edit_movie")
     await msg.answer("🔎 Kino kodi yoki nomini yozing — topilgan kino ma’lumotlarini shu yerdan tahrirlaysiz.",reply_markup=keyboards.back())
+
+@router.message(F.text=="➕ Qism qo‘shish")
+async def add_part_text(msg,state):
+    if not await allowed(msg.from_user.id,"movies"): return await msg.answer("⛔ Ruxsat yo‘q.")
+    await state.set_state(AdminInput.value)
+    await state.update_data(action="part_movie")
+    await msg.answer("Qism qo‘shiladigan kino kodini yuboring:",reply_markup=keyboards.back())
 
 @router.message(F.text=="🗑 Kino o‘chirish")
 async def delete_movie_text(msg,state):
