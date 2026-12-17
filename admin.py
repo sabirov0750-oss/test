@@ -199,6 +199,7 @@ async def _resolve_movie_source(msg: Message, bot: Bot):
 ADMIN_MENU_TEXTS = {
     "🎬 Kinolar", "📊 Statistika", "📨 Xabar yuborish", "📬 Kanalga post",
     "🔎 Foydalanuvchini topish", "🔐 Majburiy kanallar", "📥 Zayavkalar",
+    "⭐ Premium", "ℹ️ Yordam",
     "💎 Premium/VIP sozlash", "💳 To‘lov tizimlari", "📢 Botdagi reklama",
     "👋 Start xabari", "📝 Bot matnlari", "🏷 Tugma nomlari", "⌨️ Pastki menyu",
     "🗂 Kino katalogi (Web ilova)", "↗️ Ulashishga ruxsat", "🔗 Referal",
