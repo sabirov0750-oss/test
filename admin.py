@@ -1020,24 +1020,24 @@ async def admin_input(msg: Message, state: FSMContext, bot: Bot):
         if not movie:
             await msg.answer("❌ Kino topilmadi. Kod yoki nomni tekshiring.")
             return
-        await state.update_data(movie_id=movie["id"], action="edit_title")
-        await msg.answer(f"🎬 {movie.get('title') or movie['code']}\nYangi kino nomini yuboring:")
-
-    elif action == "edit_title":
-        if not value:
-            await msg.answer("Kino nomi bo‘sh bo‘lmasin.")
-            return
-        await db._run("UPDATE movies SET title=? WHERE id=?", (value[:250], data["movie_id"]))
-        await msg.answer("✅ Kino nomi yangilandi.", reply_markup=keyboards.movie_admin())
+        await msg.answer(
+            f"✏️ <b>{html.escape(str(movie.get('title') or movie['code']))}</b>\n"
+            "Qaysi ma’lumotni tahrirlaymiz?",
+            reply_markup=keyboards.ik([
+                [("🎬 Nomi", f"movie:editfield:{movie['id']}:title"), ("📅 Yili", f"movie:editfield:{movie['id']}:year")],
+                [("🎭 Janri", f"movie:editfield:{movie['id']}:genre"), ("📄 Tavsifi", f"movie:editfield:{movie['id']}:description")],
+                [("🖼 Poster", f"movie:editfield:{movie['id']}:cover"), ("🎥 Asosiy video", f"movie:editfield:{movie['id']}:media")],
+            ]),
+        )
         await state.clear()
 
     elif action == "movie_price":
         try:
             price = int(value.replace(" ", "").replace(",", ""))
-            if price <= 0:
+            if price <= 0 or price > 1_000_000_000_000:
                 raise ValueError
         except ValueError:
-            await msg.answer("Narx 0 dan katta butun son bo‘lishi kerak. Qayta yuboring.")
+            await msg.answer("Narx 0 dan katta va 1 trillion so‘mdan oshmaydigan butun son bo‘lsin.")
             return
         await db._run(
             "UPDATE movies SET price=?,access_type='paid',is_paid=TRUE WHERE id=?",
