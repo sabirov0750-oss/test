@@ -1140,3 +1140,47 @@ async def update_movie_request(request_id, status):
         SET status=?
         WHERE id=?
     """, (status, request_id))
+
+
+
+# =========================================================
+# 20. ADVERTISEMENTS
+# =========================================================
+
+async def create_advertisement(title, body, button_text=None, button_url=None, placement="home"):
+    if not str(body or "").strip():
+        raise ValueError("Reklama matni bo‘sh bo‘lmasin.")
+    if placement not in {"home", "movie"}:
+        raise ValueError("Reklama joyi noto‘g‘ri.")
+    return await _one("""
+        INSERT INTO advertisements(title, body, button_text, button_url, placement)
+        VALUES(?, ?, ?, ?, ?)
+        RETURNING *
+    """, (title, body, button_text, button_url, placement))
+
+
+async def active_advertisements(placement="home", limit=5):
+    return await _all("""
+        SELECT *
+        FROM advertisements
+        WHERE active=TRUE
+          AND placement=?
+          AND (starts_at IS NULL OR starts_at<=NOW())
+          AND (ends_at IS NULL OR ends_at>NOW())
+        ORDER BY id DESC
+        LIMIT ?
+    """, (placement, limit))
+
+
+async def set_advertisement_active(ad_id, active):
+    return await _run(
+        "UPDATE advertisements SET active=? WHERE id=?",
+        (bool(active), ad_id)
+    )
+
+
+async def delete_advertisement(ad_id):
+    return await _run(
+        "DELETE FROM advertisements WHERE id=?",
+        (ad_id,)
+    )
