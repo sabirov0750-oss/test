@@ -491,9 +491,9 @@ async def movie_access_menu(call: CallbackQuery):
         return await call.answer("Kino topilmadi.", show_alert=True)
     rows = [
         [("🆓 Bepul", f"movie:setaccess:{mid}:free")],
-        [(f"movie:setaccess:{mid}:paid")],
-        [(f"movie:setaccess:{mid}:premium")],
-        [(f"movie:setaccess:{mid}:vip")],
+        [("💰 Alohida pullik", f"movie:setaccess:{mid}:paid")],
+        [("⭐ Premium", f"movie:setaccess:{mid}:premium")],
+        [("💎 VIP", f"movie:setaccess:{mid}:vip")],
     ]
     await call.message.answer(f"🎬 {movie.get('title') or movie['code']}\nYangi kirish turini tanlang:", reply_markup=keyboards.ik(rows))
     await call.answer()
