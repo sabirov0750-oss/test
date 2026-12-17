@@ -4,7 +4,7 @@ from aiogram.types import Message,CallbackQuery
 from aiogram.filters import Command, StateFilter
 import html
 import logging
-from urllib.parse import quote
+import base64
 from config import OWNER_ID
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State,StatesGroup
@@ -18,6 +18,27 @@ USER_MENU_TEXTS={
     "⭐ Premium","⭐️ Premium","👤 Profil","ℹ️ Yordam",
     "⬅️ Orqaga","🏠 Asosiy menyu",
 }
+
+
+def encode_movie_start_payload(code):
+    """Kino kodini Telegram deep-link payload uchun URL-safe shaklga keltiradi."""
+    raw=str(code).encode("utf-8")
+    payload="m_"+base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    return payload if len(payload)<=64 else None
+
+
+def decode_movie_start_payload(payload):
+    """Yangi m_ payloadni ochadi; eski oddiy start=KOD havolalari ham qo‘llanadi."""
+    if not payload.startswith("m_"):
+        return payload
+    encoded=payload[2:]
+    try:
+        padded=encoded+"="*((4-len(encoded)%4)%4)
+        raw=base64.urlsafe_b64decode(padded.encode("ascii"))
+        code=raw.decode("utf-8")
+        return code if code else None
+    except (ValueError,UnicodeDecodeError):
+        return None
 
 class UserFlow(StatesGroup):
     code=State()
@@ -109,9 +130,13 @@ async def start(msg:Message,bot:Bot,state:FSMContext):
     welcome=await db.get_setting("welcome_text",texts.WELCOME)
     await msg.answer(welcome,reply_markup=keyboards.main_menu())
     await show_advertisements(msg, "home")
-    # Kino ulashish havolasi /start=KOD orqali ham ishlaydi.
+    # Yangi m_ payload va eski oddiy /start=KOD havolalari qo‘llab-quvvatlanadi.
     if start_payload and not start_payload.startswith("ref_"):
-        await show_code(msg,start_payload)
+        movie_code=decode_movie_start_payload(start_payload)
+        if movie_code:
+            await show_code(msg,movie_code)
+        elif start_payload.startswith("m_"):
+            await msg.answer("❌ Kino havolasi noto‘g‘ri yoki buzilgan. Kino kodini qo‘lda yuboring.")
 
 async def show_code(msg,code):
     m=await db.get_movie(code)
@@ -135,6 +160,9 @@ async def code_input(msg:Message,state:FSMContext,bot:Bot):
     code=(msg.text or "").strip()
     if not code:
         await msg.answer("❗ Kino kodini matn ko‘rinishida yuboring.")
+        return
+    if len(code)>64:
+        await msg.answer("❗ Kino kodi 64 ta belgidan oshmasin.")
         return
     if not await gate(msg,bot):
         return
@@ -167,16 +195,18 @@ async def search(msg:Message,state:FSMContext,bot:Bot):
         return
     if not await gate(msg,bot):
         return
-    found=await db.search_movies(query,limit=10,offset=0)
+    found=await db.search_movies(query,limit=11,offset=0)
     if not found:
         not_found=await db.get_setting("not_found_text",texts.NOT_FOUND)
         await msg.answer(not_found+"\n\nBoshqa kino nomini yozib ko‘ring.")
         await state.update_data(search_query=query,search_offset=0)
         return
-    for movie in found:
+    has_more=len(found)>10
+    page=found[:10]
+    for movie in page:
         await card(msg,movie)
-    if len(found)==10:
-        next_offset=len(found)
+    if has_more:
+        next_offset=len(page)
         await state.update_data(search_query=query,search_offset=next_offset)
         await msg.answer(
             "Qidiruv natijalari davom etadi:",
@@ -202,15 +232,17 @@ async def search_next(call:CallbackQuery,state:FSMContext,bot:Bot):
         await call.answer("Qidiruv sessiyasi tugagan. Qayta qidiring.",show_alert=True)
         await state.clear()
         return
-    rows=await db.search_movies(query,limit=10,offset=requested_offset)
+    rows=await db.search_movies(query,limit=11,offset=requested_offset)
     if not rows:
         await call.answer("Boshqa natija topilmadi.",show_alert=True)
         await state.clear()
         return
-    for movie in rows:
+    has_more=len(rows)>10
+    page=rows[:10]
+    for movie in page:
         await card(call.message,movie)
-    if len(rows)==10:
-        next_offset=requested_offset+len(rows)
+    if has_more:
+        next_offset=requested_offset+len(page)
         await state.update_data(search_offset=next_offset)
         await call.message.answer(
             "Qidiruv natijalari davom etadi:",
@@ -377,7 +409,15 @@ async def share_movie(call:CallbackQuery,bot:Bot):
         await call.answer("Kino topilmadi.",show_alert=True)
         return
     me=await bot.get_me()
-    link=f"https://t.me/{me.username}?start={quote(str(movie['code']))}"
+    payload=encode_movie_start_payload(movie["code"])
+    if not payload:
+        await call.message.answer(
+            f"🔢 Kino kodi: <code>{html.escape(str(movie['code']))}</code>\n"
+            "Bu kod Telegram havolasi uchun juda uzun. Uni nusxalab do‘stingizga yuboring."
+        )
+        await call.answer()
+        return
+    link=f"https://t.me/{me.username}?start={payload}"
     await call.message.answer(
         f"🔗 <b>{html.escape(str(movie.get('title') or 'Kino'))}</b>\n{link}"
     )
