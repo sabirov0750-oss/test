@@ -730,6 +730,44 @@ async def admin_input(msg: Message, state: FSMContext, bot: Bot):
             await msg.answer("✅ Chek rad etildi.")
         await state.clear()
 
+    elif action == "grant_premium_uid":
+        try:
+            target_uid = int(value)
+        except ValueError:
+            await msg.answer("Telegram ID faqat raqamlardan iborat bo‘lsin.")
+            return
+        if not await db.get_user(target_uid):
+            await msg.answer("Bu foydalanuvchi botni hali boshlamagan yoki bazada yo‘q.")
+            await state.clear()
+            return
+        await state.update_data(target_uid=target_uid, action="grant_premium_days")
+        await msg.answer("Necha kunga berilsin? 1–36500 oralig‘ida kun kiriting:")
+    elif action == "grant_premium_days":
+        try:
+            days = int(value)
+            if days < 1 or days > 36500:
+                raise ValueError
+        except ValueError:
+            await msg.answer("Kunlar soni 1–36500 oralig‘ida bo‘lsin.")
+            return
+        await state.update_data(grant_days=days, action="grant_premium_kind")
+        await msg.answer("Tarif turini yozing: premium yoki vip")
+    elif action == "grant_premium_kind":
+        kind = value.lower()
+        if kind not in {"premium", "vip"}:
+            await msg.answer("Faqat premium yoki vip deb yozing.")
+            return
+        await db.activate_tariff(data["target_uid"], data["grant_days"], kind)
+        try:
+            await bot.send_message(
+                data["target_uid"],
+                f"🎉 Sizga {kind.upper()} {data['grant_days']} kunga faollashtirildi!"
+            )
+        except Exception:
+            pass
+        await msg.answer("✅ Foydalanuvchiga tarif berildi.")
+        await state.clear()
+
     elif action == "bot_text":
         text_key = data.get("text_key")
         if text_key not in {"welcome_text", "help_text", "not_found_text"}:
@@ -1160,6 +1198,23 @@ async def channel_action(call: CallbackQuery, state: FSMContext):
             return await call.answer("Manba ID noto‘g‘ri.", show_alert=True)
         await db.remove_channel(cid)
         await call.message.answer("🗑 Obuna manbasi o‘chirildi.")
+    elif action == "move" and len(parts) == 4:
+        try:
+            cid = int(parts[2])
+        except ValueError:
+            return await call.answer("Manba ID noto‘g‘ri.", show_alert=True)
+        direction = parts[3]
+        channels = await db.get_channels()
+        index = next((i for i, item in enumerate(channels) if int(item["id"]) == cid), None)
+        if index is None or direction not in {"up", "down"}:
+            return await call.answer("Tartib amali noto‘g‘ri.", show_alert=True)
+        target_index = index - 1 if direction == "up" else index + 1
+        if target_index < 0 or target_index >= len(channels):
+            return await call.answer("Bu manbani boshqa siljitib bo‘lmaydi.", show_alert=True)
+        channels[index], channels[target_index] = channels[target_index], channels[index]
+        for position, item in enumerate(channels):
+            await db._run("UPDATE channels SET position=? WHERE id=?", (position, item["id"]))
+        await call.message.answer("✅ Obuna manbalari tartibi yangilandi.")
     elif action in {"telegram", "external", "bot"}:
         await state.clear()
         await state.set_state(AdminInput.value)
@@ -1588,6 +1643,99 @@ async def menu_customization_status(msg: Message):
     await msg.answer(
         "ℹ️ Tugma nomlari va pastki menyuni dinamik tahrirlash uchun alohida sozlama muharriri hali to‘liq ulanmagan. Hozirgi tugmalar keyboards.py ichidagi standart nomlardan foydalanadi."
     )
+
+
+
+@router.message(F.text == "🔔 Yangi kino xabari")
+async def new_movie_notice_toggle(msg: Message):
+    if not await require_message(msg, "settings"):
+        return
+    value = "0" if await db.get_setting("new_movie_notifications", "0") == "1" else "1"
+    await db.set_setting("new_movie_notifications", value)
+    await msg.answer("🆕 Yangi kino haqida xabar: " + ("🟢 Yoqildi" if value == "1" else "⚪ O‘chirildi"))
+
+
+@router.message(F.text == "🔀 Tartib")
+async def channel_order_menu(msg: Message):
+    if not await require_message(msg, "channels"):
+        return
+    channels = await db.get_channels()
+    if not channels:
+        await msg.answer("Tartiblash uchun obuna manbalari yo‘q.")
+        return
+    for index, channel in enumerate(channels):
+        rows = []
+        if index > 0:
+            rows.append(("⬆️ Yuqoriga", f"channel:move:{channel['id']}:up"))
+        if index < len(channels) - 1:
+            rows.append(("⬇️ Pastga", f"channel:move:{channel['id']}:down"))
+        await msg.answer(
+            f"{index + 1}. {channel['title']} · {channel['kind']}",
+            reply_markup=keyboards.ik([rows] if rows else [[("Tartib o‘zgarmaydi", "noop")]])
+        )
+
+
+@router.message(F.text == "🌐 Web katalogda obuna: Yoniq")
+async def web_catalog_subscription_toggle(msg: Message):
+    if not await require_message(msg, "channels"):
+        return
+    value = "0" if await db.get_setting("web_catalog_subscription", "0") == "1" else "1"
+    await db.set_setting("web_catalog_subscription", value)
+    await msg.answer("🌐 Web katalog obunasi: " + ("🟢 Yoqildi" if value == "1" else "⚪ O‘chirildi"))
+
+
+@router.message(F.text == "⚪ Obuna tugmasi ko‘rinishi")
+async def subscription_button_toggle(msg: Message):
+    if not await require_message(msg, "channels"):
+        return
+    value = "0" if await db.get_setting("subscription_button_visible", "1") == "1" else "1"
+    await db.set_setting("subscription_button_visible", value)
+    await msg.answer("🔘 Obunani tekshirish tugmasi: " + ("🟢 Ko‘rinadi" if value == "1" else "⚪ Yashiriladi"))
+
+
+@router.message(F.text == "💡 Holat o‘zgartirish")
+async def premium_enabled_toggle(msg: Message):
+    if not await require_message(msg, "settings"):
+        return
+    value = "0" if await db.get_setting("premium_enabled", "1") == "1" else "1"
+    await db.set_setting("premium_enabled", value)
+    await msg.answer("⭐ Premium/VIP kontent talabi: " + ("🟢 Yoqildi" if value == "1" else "⚪ O‘chirildi; Premium/VIP kinolar bepul ochiladi"))
+
+
+@router.message(F.text == "👥 Premium foydalanuvchilar ro‘yxati")
+async def premium_users_list(msg: Message):
+    if not await require_message(msg, "users"):
+        return
+    rows = await db._all(
+        "SELECT user_id,username,full_name,tariff_until,vip_until FROM users "
+        "WHERE tariff_until>NOW() OR vip_until>NOW() ORDER BY user_id LIMIT 100"
+    )
+    if not rows:
+        await msg.answer("⭐ Hozir faol Premium/VIP foydalanuvchilar yo‘q.")
+        return
+    for row in rows:
+        await msg.answer(
+            f"👤 {row.get('full_name') or '—'} (@{row.get('username') or '—'})\n"
+            f"ID: <code>{row['user_id']}</code>\n"
+            f"⭐ Premium: {row.get('tariff_until') or '—'}\n💎 VIP: {row.get('vip_until') or '—'}"
+        )
+
+
+@router.message(F.text == "➕ Premium berish / Muddatni boshqarish")
+async def grant_premium_start(msg: Message, state: FSMContext):
+    if not await require_message(msg, "users"):
+        return
+    await state.clear()
+    await state.set_state(AdminInput.value)
+    await state.update_data(action="grant_premium_uid")
+    await msg.answer("Premium/VIP beriladigan foydalanuvchining Telegram ID sini yuboring:")
+
+
+@router.message(F.text == "🔐 Premium kanal / guruh")
+async def premium_channel_status(msg: Message):
+    if not await require_message(msg, "channels"):
+        return
+    await msg.answer("🔐 Premium kanal/guruhni alohida boshqarish hali majburiy obuna moduliga ulanmagan. Hozirgi majburiy Telegram kanal/guruh sozlamalari «Majburiy kanallar» bo‘limida.")
 
 
 # ── Bekor qilish ────────────────────────────────────────────────────────────
