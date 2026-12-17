@@ -12,7 +12,8 @@ def main_menu():
     return rk([
         ["🔢 Kino kodi","🔍 Kino qidirish"],
         ["🆕 Yangi kinolar","🔥 Top kinolar"],
-        ["⭐️ Premium","👤 Profil"]
+        ["⭐ Premium","👤 Profil"],
+        ["ℹ️ Yordam"]
     ])
 
 def admin_menu():
