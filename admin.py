@@ -127,8 +127,8 @@ async def add_price(msg,state):
     await save_movie(msg,state,price)
 async def save_movie(msg,state,price):
     d=await state.get_data()
-    await db.add_movie(d["code"],d.get("title"),d.get("year"),d.get("genre"),d.get("description"),d.get("video"),d.get("cover"),d.get("access")!="free",price,d.get("source_chat_id"),d.get("source_message_id"),d.get("access"),d.get("media_type","video"))
-    await msg.answer(f"✅ Kino saqlandi!\nKod: <code>{d['code']}</code>\nNom: {d.get('title') or 'Kiritilmagan'}")
+    mid=await db.add_movie(d["code"],d.get("title"),d.get("year"),d.get("genre"),d.get("description"),d.get("video"),d.get("cover"),d.get("access")!="free",price,d.get("source_chat_id"),d.get("source_message_id"),d.get("access"),d.get("media_type","video"))
+    await msg.answer(f"✅ Kino saqlandi!\nKod: <code>{d['code']}</code>\nNom: {d.get('title') or 'Kiritilmagan'}\n\nAgar shu kodga boshqa qismlar ham bo‘lsa, qo‘shishingiz mumkin.",reply_markup=keyboards.movie_saved(mid))
     await state.clear()
 
 @router.callback_query(F.data=="m:list")
@@ -144,6 +144,22 @@ async def delete_start(call,state):
     if not await allowed(call.from_user.id,"movies"): return await denied(call)
     await state.set_state(AdminInput.value); await state.update_data(action="delete_movie")
     await call.message.answer("O‘chiriladigan kino kodini yuboring:"); await call.answer()
+@router.callback_query(F.data.startswith("part:add:"))
+async def part_add_inline(call,state):
+    if not await allowed(call.from_user.id,"movies"): return await denied(call)
+    mid=int(call.data.rsplit(":",1)[1])
+    if not await db.movie_id(mid): await call.answer("Kino topilmadi.",show_alert=True); return
+    await state.set_state(AdminInput.value)
+    await state.update_data(action="part_media",movie_id=mid)
+    await call.message.answer("Shu kodga navbatdagi qism videosini yoki kanal postini yuboring.")
+    await call.answer()
+
+@router.callback_query(F.data=="part:done")
+async def part_done(call,state):
+    await state.clear()
+    await call.message.answer("✅ Kino qismlari saqlandi.",reply_markup=keyboards.movie_admin())
+    await call.answer()
+
 @router.callback_query(F.data=="m:part")
 async def part_start(call,state):
     if not await allowed(call.from_user.id,"movies"): return await denied(call)
