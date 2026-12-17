@@ -74,6 +74,10 @@ ALTER TABLE movies ADD COLUMN IF NOT EXISTS is_paid BOOLEAN NOT NULL DEFAULT FAL
 ALTER TABLE movies ADD COLUMN IF NOT EXISTS price BIGINT NOT NULL DEFAULT 0;
 ALTER TABLE movies ADD COLUMN IF NOT EXISTS views_count BIGINT NOT NULL DEFAULT 0;
 
+-- Kodni harf katta-kichikligidan qat’i nazar tez qidirish uchun.
+CREATE INDEX IF NOT EXISTS idx_movies_code_normalized
+ON movies (UPPER(BTRIM(code)));
+
 
 CREATE TABLE IF NOT EXISTS movie_parts (
     id BIGSERIAL PRIMARY KEY,
