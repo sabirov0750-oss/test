@@ -7,6 +7,7 @@ import re
 import logging
 import asyncio
 import html
+from urllib.parse import urlparse
 
 from aiogram import Router, F, Bot
 from aiogram.types import Message, CallbackQuery
@@ -133,6 +134,64 @@ def _access_label(access, price=0):
         "premium": "⭐ Premium tarif",
         "vip": "💎 VIP tarif",
     }.get(access, "🆓 Bepul")
+
+
+def _parse_telegram_post_link(value: str):
+    """t.me/username/message va t.me/c/channel/message havolalarini ajratadi."""
+    raw=(value or "").strip()
+    if raw.startswith(("t.me/","www.t.me/","telegram.me/","www.telegram.me/")):
+        raw="https://"+raw
+    try:
+        parsed=urlparse(raw)
+        host=(parsed.netloc or "").lower().removeprefix("www.")
+        if host not in {"t.me","telegram.me"}:
+            return None
+        parts=[part for part in parsed.path.strip("/").split("/") if part]
+        if parts and parts[0]=="c":
+            if len(parts)<3 or not parts[1].isdigit() or not parts[2].isdigit():
+                return None
+            return {"chat_id":int("-100"+parts[1]),"message_id":int(parts[2])}
+        if parts and parts[0]=="s":
+            parts=parts[1:]
+        if len(parts)<2 or not parts[1].isdigit():
+            return None
+        username=parts[0]
+        if not re.fullmatch(r"[A-Za-z0-9_]{5,32}",username):
+            return None
+        return {"username":"@"+username,"message_id":int(parts[1])}
+    except (TypeError,ValueError):
+        return None
+
+
+async def _resolve_movie_source(msg: Message, bot: Bot):
+    """Video file_id, forward yoki Telegram post linkidan kino manbasini oladi."""
+    file_id,media_type=_video_file(msg)
+    source_chat_id,source_message_id=_forward_source(msg)
+    if file_id:
+        return file_id,media_type or "video",source_chat_id,source_message_id
+
+    link=_parse_telegram_post_link(msg.text or "")
+    if not link:
+        return None,None,None,None
+    try:
+        if link.get("username"):
+            chat=await bot.get_chat(link["username"])
+            source_chat_id=chat.id
+        else:
+            source_chat_id=link["chat_id"]
+            await bot.get_chat(source_chat_id)
+        me=await bot.get_me()
+        member=await bot.get_chat_member(source_chat_id,me.id)
+        if member.status in ("left","kicked"):
+            raise RuntimeError("Bot manba kanal a'zosi emas")
+        return None,"video",source_chat_id,link["message_id"]
+    except Exception as exc:
+        log.warning("Kanal post havolasi tekshirilmadi: %s",exc)
+        await msg.answer(
+            "❌ Manba kanalga kira olmadim. Botni shu kanal/guruhga administrator qilib qo‘shing, "
+            "havolani tekshiring va qayta yuboring."
+        )
+        return None,None,None,None
 
 
 # ReplyKeyboard tugmalari va komandalar faol FSM kiritish holatiga tushib qolmasin.
@@ -340,13 +399,12 @@ async def add_code(msg: Message, state: FSMContext):
 
 
 @router.message(MovieFlow.media)
-async def add_media(msg: Message, state: FSMContext):
+async def add_media(msg: Message, state: FSMContext, bot: Bot):
     if not await require_movie_flow(msg, state):
         return
-    file_id, media_type = _video_file(msg)
-    chat_id, message_id = _forward_source(msg)
+    file_id, media_type, chat_id, message_id = await _resolve_movie_source(msg, bot)
     if not file_id and not message_id:
-        await msg.answer("❗ Video fayl yoki Telegram kanal postini forward qiling.")
+        await msg.answer("❗ Video fayl yuboring, kanal postini forward qiling yoki t.me post havolasini yuboring.")
         return
     await state.update_data(
         video=file_id, media_type=media_type or "video",
@@ -744,10 +802,9 @@ async def admin_input(msg: Message, state: FSMContext, bot: Bot):
         await msg.answer("🎥 Qism videosini yuboring yoki kanal postini forward qiling.")
 
     elif action == "part_media":
-        file_id, media_type = _video_file(msg)
-        chat_id, message_id = _forward_source(msg)
+        file_id, media_type, chat_id, message_id = await _resolve_movie_source(msg, bot)
         if not file_id and not message_id:
-            await msg.answer("❗ Video yoki kanal postini yuboring.")
+            await msg.answer("❗ Video yuboring, kanal postini forward qiling yoki t.me post havolasini yuboring.")
             return
         await db.add_part(data["movie_id"], file_id, chat_id, message_id, media_type or "video")
         parts = await db.parts(data["movie_id"])
