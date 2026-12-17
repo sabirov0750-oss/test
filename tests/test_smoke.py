@@ -36,6 +36,12 @@ class ProjectSmokeTests(unittest.TestCase):
         self.assertIn("user_back_text", names)
         self.assertIn("user_main_text", names)
 
+    def test_fsm_invalid_media_handlers_are_registered(self):
+        names = {handler.callback.__name__ for handler in user.router.message.handlers}
+        self.assertIn("code_input_invalid_type", names)
+        self.assertIn("search_invalid_type", names)
+        self.assertIn("receipt_invalid_type", names)
+
     def test_main_menu_has_two_buttons_per_row(self):
         rows = keyboards.main_menu().keyboard
         self.assertTrue(rows)
@@ -56,9 +62,6 @@ class ProjectSmokeTests(unittest.TestCase):
         names = {handler.callback.__name__ for handler in admin.router.message.handlers}
         self.assertIn("ads_text", names)
 
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 
@@ -91,3 +94,7 @@ class PublicMenuAccessTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(allowed)
         self.assertEqual(target.answer.await_args.args[0], "🏠 Asosiy menyu")
         self.assertIsNotNone(target.answer.await_args.kwargs.get("reply_markup"))
+
+
+if __name__ == "__main__":
+    unittest.main()
