@@ -142,7 +142,7 @@ async def code_input(msg:Message,state:FSMContext,bot:Bot):
     await state.clear()
 
 
-@router.message(UserFlow.code)
+@router.message(UserFlow.code, ~F.text)
 async def code_input_invalid_type(msg:Message):
     await msg.answer("❗ Kino kodini oddiy matn yoki raqam ko‘rinishida yuboring.")
 
@@ -174,7 +174,7 @@ async def search(msg:Message,state:FSMContext,bot:Bot):
     await state.clear()
 
 
-@router.message(UserFlow.search)
+@router.message(UserFlow.search, ~F.text)
 async def search_invalid_type(msg:Message):
     await msg.answer("❗ Kino nomini matn ko‘rinishida yuboring.")
 
@@ -547,7 +547,7 @@ async def receipt_text(msg:Message):
     await msg.answer("📸 To‘lovni tasdiqlash uchun chek rasmini yuboring yoki «⬅️ Orqaga» tugmasini bosing.")
 
 
-@router.message(UserFlow.receipt)
+@router.message(UserFlow.receipt, ~F.text)
 async def receipt_invalid_type(msg:Message):
     await msg.answer("📸 Chekni rasm (Photo) ko‘rinishida yuboring. Hujjat yoki boshqa fayl qabul qilinmaydi.")
 
