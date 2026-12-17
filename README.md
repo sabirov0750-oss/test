@@ -100,4 +100,4 @@ Ushbu ishchi branchda qo‘shimcha tuzatishlar:
 
 
 ## Deploy yo‘riqnomasi
-Railway va PostgreSQL orqali ishga tushirish bo‘yicha o‘zbekcha bosqichlar: [DEPLOY_UZ.md](DEPLOY_UZ.md).
+Bot-Hosting.net va PostgreSQL orqali ishga tushirish bo‘yicha o‘zbekcha bosqichlar: [DEPLOY_UZ.md](DEPLOY_UZ.md).
