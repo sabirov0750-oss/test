@@ -1,4 +1,4 @@
-name: Python validation # bot runtime smoke checks
+name: Python validation # bot runtime and ad smoke checks
 on:
   push:
     branches: [functional-fixes, kinobot-final-fixes]
