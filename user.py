@@ -495,6 +495,7 @@ async def watch(call:CallbackQuery,bot:Bot):
             return
 
     sent=False
+    failed_main=False
     failed_parts=0
     parts=await db.parts(mid)
     has_main_media=bool(
@@ -504,10 +505,12 @@ async def watch(call:CallbackQuery,bot:Bot):
 
     # Asosiy video qo‘shimcha qismlar bilan birga bo‘lsa, u 1-qism hisoblanadi.
     if has_main_media:
-        sent=await _deliver_record(
+        main_sent=await _deliver_record(
             bot,call.from_user.id,movie,access!="free",
             part_no=1 if parts else None
         )
+        sent=main_sent
+        failed_main=not main_sent
 
     # Tartibni DB dagi part_no bo‘yicha saqlaymiz, ko‘rsatiladigan raqamni esa
     # har safar 1 dan ketma-ket beramiz (o‘chirilgan qismlardan keyin ham).
@@ -523,10 +526,19 @@ async def watch(call:CallbackQuery,bot:Bot):
 
     if sent:
         await db.record_view(call.from_user.id,mid)
+        problems=[]
+        if failed_main:
+            problems.append("asosiy video")
         if failed_parts:
-            await call.message.answer(f"⚠️ {failed_parts} ta qismni yuborib bo‘lmadi.")
+            problems.append(f"{failed_parts} ta qo‘shimcha qism")
+        if problems:
+            await call.message.answer(
+                "⚠️ Quyidagilarni yuborib bo‘lmadi: "+", ".join(problems)+"."
+            )
     else:
-        await call.message.answer("Bu kinoga hali ishlaydigan video yoki manba posti biriktirilmagan.")
+        await call.message.answer(
+            "❌ Bu kinoning hech bir videosini yuborib bo‘lmadi. Manba postini yoki video faylini admin tekshirishi kerak."
+        )
     await call.answer()
 
 
