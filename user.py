@@ -4,6 +4,7 @@ from aiogram.types import Message
 from aiogram.filters import Command, StateFilter
 import html
 import logging
+from urllib.parse import quote
 from config import OWNER_ID
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State,StatesGroup
@@ -71,13 +72,12 @@ async def card(target,m):
         caption+=f"\n\n{html.escape(str(m['description']))}"
     if m.get("access_type") in ("premium","vip","paid") or m.get("is_paid"):
         caption+="\n\n💎 Pullik kontent"
+    share_enabled=await db.get_setting("share_enabled","0")=="1"
+    markup=keyboards.movie_card(m["id"],share_enabled)
     if m.get("cover_file_id"):
-        await target.answer_photo(
-            m["cover_file_id"],caption=caption,
-            reply_markup=keyboards.movie_card(m["id"])
-        )
+        await target.answer_photo(m["cover_file_id"],caption=caption,reply_markup=markup)
     else:
-        await target.answer(caption,reply_markup=keyboards.movie_card(m["id"]))
+        await target.answer(caption,reply_markup=markup)
 
 @router.message(Command("start"))
 async def start(msg:Message,bot:Bot):
@@ -87,13 +87,15 @@ async def start(msg:Message,bot:Bot):
         except ValueError: pass
     await db.add_user(msg.from_user.id,msg.from_user.username,msg.from_user.full_name,ref)
     if not await gate(msg,bot): return
-    await msg.answer(texts.WELCOME,reply_markup=keyboards.main_menu())
+    welcome=await db.get_setting("welcome_text",texts.WELCOME)
+    await msg.answer(welcome,reply_markup=keyboards.main_menu())
     if len(args)>1 and args[1].isdigit(): await show_code(msg,args[1])
 
 async def show_code(msg,code):
     m=await db.get_movie(code)
     if not m:
-        await msg.answer(texts.NOT_FOUND)
+        not_found=await db.get_setting("not_found_text",texts.NOT_FOUND)
+        await msg.answer(not_found)
         return
     await card(msg,m)
 
@@ -191,7 +193,8 @@ async def help_msg(msg:Message,state:FSMContext,bot:Bot):
     await state.clear()
     if not await gate(msg,bot):
         return
-    await msg.answer(texts.HELP,reply_markup=keyboards.back())
+    help_text=await db.get_setting("help_text",texts.HELP)
+    await msg.answer(help_text,reply_markup=keyboards.back())
 
 
 @router.message(F.text.in_({"⭐ Premium","⭐️ Premium"}))
@@ -215,7 +218,8 @@ async def premium(msg:Message,state:FSMContext,bot:Bot):
     await msg.answer("⭐ Premium yoki VIP tarifini tanlang:",reply_markup=keyboards.ik(rows))
 
 @router.callback_query(F.data=="sub:check")
-async def sub_check(call:CallbackQuery,bot:Bot):
+async def sub_check(call:CallbackQuery,bot:Bot,state:FSMContext):
+    await state.clear()
     user=await db.get_user(call.from_user.id)
     if user and user.get("is_banned"):
         await call.answer("Hisobingiz bloklangan.",show_alert=True)
@@ -270,6 +274,28 @@ async def _deliver_record(bot:Bot,user_id:int,record:dict,protect:bool,part_no=N
             log.warning("Manba postidan video nusxalanmadi.",exc_info=True)
     return False
 
+
+
+@router.callback_query(F.data.startswith("share:"))
+async def share_movie(call:CallbackQuery,bot:Bot):
+    if await db.get_setting("share_enabled","0")!="1":
+        await call.answer("Ulashish funksiyasi o‘chirilgan.",show_alert=True)
+        return
+    try:
+        mid=int(call.data.rsplit(":",1)[1])
+    except ValueError:
+        await call.answer("Kino ID noto‘g‘ri.",show_alert=True)
+        return
+    movie=await db.movie_id(mid)
+    if not movie:
+        await call.answer("Kino topilmadi.",show_alert=True)
+        return
+    me=await bot.get_me()
+    link=f"https://t.me/{me.username}?start={quote(str(movie['code']))}"
+    await call.message.answer(
+        f"🔗 <b>{html.escape(str(movie.get('title') or 'Kino'))}</b>\n{link}"
+    )
+    await call.answer("Ulashish havolasi tayyor")
 
 @router.callback_query(F.data.startswith("watch:"))
 async def watch(call:CallbackQuery,bot:Bot):
