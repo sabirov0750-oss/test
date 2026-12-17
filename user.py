@@ -147,7 +147,10 @@ async def watch(call,bot:Bot):
     mid=int(call.data.split(":")[1]); m=await db.movie_id(mid)
     if not m: await call.answer("Kino topilmadi",show_alert=True); return
     u=await db.get_user(call.from_user.id)
-    access=m.get("access_type") or ("paid" if m.get("is_paid") else "free")
+    access=m.get("access_type") or "free"
+    # Eski bazadagi is_paid=True va access_type='free' yozuvlarini pullik deb talqin qilamiz.
+    if access=="free" and m.get("is_paid"):
+        access="paid"
     premium_active=await db.has_tariff(call.from_user.id,"premium")
     vip_active=await db.has_tariff(call.from_user.id,"vip")
     if access=="paid" and not await db.has_movie_access(call.from_user.id,mid):
