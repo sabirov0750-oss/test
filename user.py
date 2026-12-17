@@ -164,7 +164,10 @@ async def watch(call,bot:Bot):
         for p in await db.parts(mid):
             try:
                 if p.get("video_file_id"):
-                    await bot.send_video(call.from_user.id,p["video_file_id"],caption=f"{p['part_no']}-qism",protect_content=access!="free")
+                    if p.get("media_type")=="document":
+                        await bot.send_document(call.from_user.id,p["video_file_id"],caption=f"{p['part_no']}-qism",protect_content=access!="free")
+                    else:
+                        await bot.send_video(call.from_user.id,p["video_file_id"],caption=f"{p['part_no']}-qism",protect_content=access!="free")
                     sent=True
                 elif p.get("source_chat_id") and p.get("source_message_id"):
                     await bot.copy_message(call.from_user.id,p["source_chat_id"],p["source_message_id"],protect_content=access!="free")
