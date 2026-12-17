@@ -1,371 +1,113 @@
-"""Admin panel: kontent, obuna, tarif, chek, foydalanuvchi va broadcast."""
-from aiogram import Router,F,Bot
-from aiogram.types import Message
+"""Admin panel — kino, tarif, to‘lov, obuna, foydalanuvchi va xabar boshqaruvi.
+
+Barcha matnli menyu tugmalari FSM holatidan ustun turadi:
+menyu tanlanganda avvalgi kiritish jarayoni bekor qilinadi.
+"""
+import re
+import logging
+
+from aiogram import Router, F, Bot
+from aiogram.types import Message, CallbackQuery
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
 from aiogram.dispatcher.event.bases import SkipHandler
-from aiogram.fsm.state import State,StatesGroup
-import re
-import db,keyboards
+
+import db
+import keyboards
 from config import OWNER_ID
-router=Router()
+
+router = Router()
+log = logging.getLogger(__name__)
+
 
 class MovieFlow(StatesGroup):
-    code=State(); media=State(); title=State(); year=State(); genre=State(); description=State(); cover=State(); access=State(); price=State()
+    code = State()
+    media = State()
+    title = State()
+    year = State()
+    genre = State()
+    description = State()
+    cover = State()
+    access = State()
+    price = State()
+
+
 class AdminInput(StatesGroup):
-    value=State(); broadcast=State()
+    value = State()
+    broadcast = State()
 
-PERMS={"movies":"movies","channels":"channels","payments":"payments","users":"users","stats":"stats","broadcast":"broadcast","settings":"settings"}
-async def allowed(uid,perm):
-    if uid==OWNER_ID: return True
-    a=await db.get_admin(uid)
-    return bool(a and perm in (a.get("permissions") or "").split(","))
-async def denied(call): await call.answer("⛔ Sizda bu amal uchun ruxsat yo‘q.",show_alert=True)
-def admin_kb(): return keyboards.admin_menu()
 
-@router.message(Command("admin"))
-async def admin_home(msg):
-    if msg.from_user.id!=OWNER_ID and not await db.get_admin(msg.from_user.id):
-        await msg.answer("Admin ruxsati yo‘q."); return
-    await msg.answer("🛠 <b>Admin boshqaruv paneli</b>\n\nKerakli bo‘limni tanlang:",reply_markup=admin_kb())
+class ChannelPostFlow(StatesGroup):
+    target = State()
+    content = State()
 
-@router.callback_query(F.data=="adm:home")
-async def adm_home(call):
-    if call.from_user.id!=OWNER_ID and not await db.get_admin(call.from_user.id): return await denied(call)
-    await call.message.answer("🛠 Admin panel",reply_markup=admin_kb()); await call.answer()
-@router.callback_query(F.data=="back")
-async def back(call): await call.message.answer("🛠 Admin panel",reply_markup=admin_kb()); await call.answer()
-@router.callback_query(F.data=="home")
-async def home(call): await call.message.answer("🏠 Asosiy menyu"); await call.answer()
 
-@router.callback_query(F.data=="adm:movies")
-async def movies_menu(call):
-    if not await allowed(call.from_user.id,"movies"): return await denied(call)
-    await call.message.answer("🎬 <b>Kino boshqaruvi</b>",reply_markup=keyboards.movie_admin()); await call.answer()
+PERMS = {
+    "movies": "movies", "channels": "channels", "payments": "payments",
+    "users": "users", "stats": "stats", "broadcast": "broadcast",
+    "settings": "settings",
+}
 
-@router.callback_query(F.data=="m:add")
-async def add_start(call,state):
-    if not await allowed(call.from_user.id,"movies"): return await denied(call)
-    await state.clear(); await state.set_state(MovieFlow.code)
-    await call.message.answer("🔢 Takrorlanmaydigan kino kodini kiriting:",reply_markup=keyboards.back()); await call.answer()
 
-@router.message(MovieFlow.code)
-async def add_code(msg,state):
-    code=(msg.text or "").strip()
-    if not code or await db.get_movie(code): await msg.answer("Kod bo‘sh yoki band. Boshqa kod yuboring."); return
-    await state.update_data(code=code); await state.set_state(MovieFlow.media)
-    await msg.answer("🎥 Videoni yuboring yoki kino joylangan kanal postini botga forward qiling.")
+async def allowed(uid: int, perm: str) -> bool:
+    if uid == OWNER_ID:
+        return True
+    admin = await db.get_admin(uid)
+    if not admin:
+        return False
+    permissions = {x.strip() for x in (admin.get("permissions") or "").split(",") if x.strip()}
+    return perm in permissions or "*" in permissions
 
-@router.message(MovieFlow.media)
-async def add_media(msg,state):
-    file=msg.video or (msg.document if msg.document and (msg.document.mime_type or "").startswith("video/") else None)
-    origin=getattr(msg,"forward_origin",None)
-    source_chat=None; source_mid=None
-    if origin and getattr(origin,"type",None)=="channel":
-        source_chat=origin.chat.id; source_mid=origin.message_id
-    elif getattr(msg,"forward_from_chat",None) and getattr(msg,"forward_from_message_id",None):
-        source_chat=msg.forward_from_chat.id; source_mid=msg.forward_from_message_id
-    if not file and not source_mid:
-        await msg.answer("Video fayl yoki Telegram kanal postini forward qiling."); return
-    await state.update_data(video=file.file_id if file else None,media_type=("document" if msg.document else "video"),source_chat_id=source_chat,source_message_id=source_mid)
-    await state.set_state(MovieFlow.title); await msg.answer("📝 Kino nomini kiriting yoki ⏭ O‘tkazib yuborish tugmasini bosing:",reply_markup=keyboards.skip())
 
-@router.message(MovieFlow.title)
-async def add_title(msg,state):
-    await state.update_data(title=None if msg.text=="⏭ O‘tkazib yuborish" else (msg.text or "").strip())
-    await state.set_state(MovieFlow.year); await msg.answer("📅 Chiqqan yilini kiriting yoki o‘tkazing:",reply_markup=keyboards.skip())
-@router.message(MovieFlow.year)
-async def add_year(msg,state):
-    await state.update_data(year=None if msg.text=="⏭ O‘tkazib yuborish" else (msg.text or "").strip())
-    await state.set_state(MovieFlow.genre); await msg.answer("🎭 Janrni tanlang:",reply_markup=keyboards.genre())
-@router.message(MovieFlow.genre)
-async def add_genre(msg,state):
-    value=(msg.text or "").strip()
-    if value=="➕ Janr qo‘shish":
-        await msg.answer("Janr nomini yozing:")
-        await state.update_data(awaiting_custom_genre=True)
-        return
-    data=await state.get_data()
-    if data.get("awaiting_custom_genre"):
-        await state.update_data(genre=value,awaiting_custom_genre=False)
-    elif value=="⬅️ Orqaga":
-        await state.clear()
-        await msg.answer("🎬 Kino boshqaruvi",reply_markup=keyboards.movie_admin())
-        return
-    else:
-        await state.update_data(genre=value.removeprefix("🎭 ").strip() or None)
-    await state.set_state(MovieFlow.description)
-    await msg.answer("📄 Tavsif yozing yoki ⏭ O‘tkazib yuborish tugmasini bosing:",reply_markup=keyboards.skip())
-@router.message(MovieFlow.description)
-async def add_desc(msg,state):
-    await state.update_data(description=None if msg.text=="⏭ O‘tkazib yuborish" else (msg.text or "").strip())
-    await state.set_state(MovieFlow.cover); await msg.answer("🖼 Poster yuboring yoki o‘tkazing:",reply_markup=keyboards.skip())
-@router.message(MovieFlow.cover)
-async def add_cover(msg,state):
-    cover=msg.photo[-1].file_id if msg.photo else None
-    if msg.text!="⏭ O‘tkazib yuborish" and not cover:
-        await msg.answer("Poster rasmi yoki o‘tkazib yuborish tugmasini yuboring."); return
-    await state.update_data(cover=cover); await state.set_state(MovieFlow.access)
-    await msg.answer("🔐 Kontent turini tanlang:",reply_markup=keyboards.paid())
-@router.message(MovieFlow.access)
-async def access_type(msg,state):
-    choices={
-        "🆓 Bepul — hamma uchun":"free",
-        "💰 Alohida pullik — bir martalik":"paid",
-        "⭐ Premium tarif bilan":"premium",
-        "💎 VIP tarif bilan":"vip",
-    }
-    access=choices.get((msg.text or "").strip())
-    if not access:
-        await msg.answer("Quyidagi tugmalardan birini tanlang:",reply_markup=keyboards.paid())
-        return
-    await state.update_data(access=access)
-    if access=="paid":
-        await state.set_state(MovieFlow.price)
-        await msg.answer("💰 Shu kinoni alohida sotib olish narxini so‘mda kiriting:")
-    else:
-        await save_movie(msg,state,0)
-@router.message(MovieFlow.price)
-async def add_price(msg,state):
-    try: price=int((msg.text or "").replace(" ",""))
-    except ValueError: await msg.answer("Narxni raqamda kiriting."); return
-    if price<0: await msg.answer("Narx manfiy bo‘lishi mumkin emas."); return
-    await save_movie(msg,state,price)
-async def save_movie(msg,state,price):
-    d=await state.get_data()
-    mid=await db.add_movie(d["code"],d.get("title"),d.get("year"),d.get("genre"),d.get("description"),d.get("video"),d.get("cover"),d.get("access")!="free",price,d.get("source_chat_id"),d.get("source_message_id"),d.get("access"),d.get("media_type","video"))
-    labels={"free":"🆓 Bepul","paid":f"💰 Alohida pullik · {price:,} so‘m","premium":"⭐ Premium tarif","vip":"💎 VIP tarif"}
-    await msg.answer(f"✅ Kino saqlandi!\nKod: <code>{d['code']}</code>\nNom: {d.get('title') or 'Kiritilmagan'}\nKirish turi: {labels.get(d.get('access'),'🆓 Bepul')}\n\nAgar shu kodga boshqa qismlar ham bo‘lsa, qo‘shishingiz mumkin.",reply_markup=keyboards.movie_saved(mid))
-    await state.clear()
+async def require_message(msg: Message, perm: str) -> bool:
+    if await allowed(msg.from_user.id, perm):
+        return True
+    await msg.answer("⛔ Sizda bu amal uchun ruxsat yo‘q.")
+    return False
 
-@router.callback_query(F.data=="m:list")
-async def list_movies(call):
-    if not await allowed(call.from_user.id,"movies"): return await denied(call)
-    rows=await db.movie_list(30)
-    if not rows: await call.message.answer("Kino bazasi bo‘sh.")
-    for m in rows:
-        access=m.get("access_type") or "free"
-        if access=="free" and m.get("is_paid"): access="paid"
-        label={"free":"🆓 Bepul","paid":"💰 Alohida pullik","premium":"⭐ Premium","vip":"💎 VIP"}.get(access,access)
-        await call.message.answer(
-            f"🎬 {m.get('title') or 'Nomsiz'}\nKod: <code>{m['code']}</code> · Ko‘rish: {m['views_count']}\nKirish: {label}",
-            reply_markup=keyboards.ik([[("🔐 Kirish turini o‘zgartirish",f"movie:access:{m['id']}")]])
-        )
-    await call.answer()
-@router.callback_query(F.data.startswith("movie:access:"))
-async def movie_access_menu(call):
-    if not await allowed(call.from_user.id,"movies"): return await denied(call)
-    mid=int(call.data.rsplit(":",1)[1])
-    m=await db.movie_id(mid)
-    if not m: return await call.answer("Kino topilmadi.",show_alert=True)
-    rows=[
-        [("🆓 Bepul",f"movie:setaccess:{mid}:free")],
-        [("💰 Alohida pullik",f"movie:setaccess:{mid}:paid")],
-        [("⭐ Premium tarif",f"movie:setaccess:{mid}:premium")],
-        [("💎 VIP tarif",f"movie:setaccess:{mid}:vip")],
-    ]
-    await call.message.answer(f"🎬 {m.get('title') or m['code']}\nYangi kirish turini tanlang:",reply_markup=keyboards.ik(rows))
-    await call.answer()
 
-@router.callback_query(F.data.startswith("movie:setaccess:"))
-async def movie_set_access(call,state):
-    if not await allowed(call.from_user.id,"movies"): return await denied(call)
-    _,_,mid,access=call.data.split(":")
-    mid=int(mid)
-    if access not in ("free","paid","premium","vip"):
-        return await call.answer("Noto‘g‘ri kirish turi.",show_alert=True)
-    m=await db.movie_id(mid)
-    if not m: return await call.answer("Kino topilmadi.",show_alert=True)
-    if access=="paid":
-        await state.set_state(AdminInput.value)
-        await state.update_data(action="movie_price",movie_id=mid)
-        await call.message.answer("💰 Ushbu kino uchun yangi bir martalik narxni so‘mda yuboring:")
-        await call.answer()
-        return
-    if access in ("premium","vip"):
-        await db._run("UPDATE movies SET access_type=?,is_paid=TRUE WHERE id=?",(access,mid))
-    else:
-        await db._run("UPDATE movies SET access_type='free',is_paid=FALSE WHERE id=?",(mid,))
-    await call.message.answer("✅ Kino kirish turi yangilandi.")
-    await call.answer("Saqlandi")
+async def require_call(call: CallbackQuery, perm: str) -> bool:
+    if await allowed(call.from_user.id, perm):
+        return True
+    await call.answer("⛔ Sizda bu amal uchun ruxsat yo‘q.", show_alert=True)
+    return False
 
-@router.callback_query(F.data=="m:delete")
-async def delete_start(call,state):
-    if not await allowed(call.from_user.id,"movies"): return await denied(call)
-    await state.set_state(AdminInput.value); await state.update_data(action="delete_movie")
-    await call.message.answer("O‘chiriladigan kino kodini yuboring:"); await call.answer()
-@router.callback_query(F.data.startswith("part:add:"))
-async def part_add_inline(call,state):
-    if not await allowed(call.from_user.id,"movies"): return await denied(call)
-    mid=int(call.data.rsplit(":",1)[1])
-    if not await db.movie_id(mid): await call.answer("Kino topilmadi.",show_alert=True); return
-    await state.set_state(AdminInput.value)
-    await state.update_data(action="part_media",movie_id=mid)
-    await call.message.answer("Shu kodga navbatdagi qism videosini yoki kanal postini yuboring.")
-    await call.answer()
 
-@router.callback_query(F.data=="part:done")
-async def part_done(call,state):
-    await state.clear()
-    await call.message.answer("✅ Kino qismlari saqlandi.",reply_markup=keyboards.movie_admin())
-    await call.answer()
+def admin_kb():
+    return keyboards.admin_menu()
 
-@router.callback_query(F.data=="m:part")
-async def part_start(call,state):
-    if not await allowed(call.from_user.id,"movies"): return await denied(call)
-    await state.set_state(AdminInput.value); await state.update_data(action="part_movie")
-    await call.message.answer("Qism qo‘shiladigan kino kodini yuboring:"); await call.answer()
-@router.callback_query(F.data=="m:edit")
-async def edit_start(call,state):
-    if not await allowed(call.from_user.id,"movies"): return await denied(call)
-    await state.set_state(AdminInput.value); await state.update_data(action="edit_movie")
-    await call.message.answer("Tahrirlanadigan kino kodini yuboring:"); await call.answer()
 
-@router.callback_query(F.data=="adm:stats")
-async def stats(call):
-    if not await allowed(call.from_user.id,"stats"): return await denied(call)
-    s=await db.stats()
-    await call.message.answer(f"📊 <b>Statistika</b>\n👥 Jami: {s['users']}\n🟢 Faol (30 kun): {s['active']}\n🚫 Bloklagan: {s['banned']}\n🎬 Kinolar: {s['movies']}\n👁 Ko‘rishlar: {s['views']}\n💳 Kutilayotgan chek: {s['pending']}\n✅ Tasdiqlangan: {s['approved']}\n⭐ Premium/VIP: {s['vip']}")
-    await call.answer()
+def _forward_source(msg: Message):
+    origin = getattr(msg, "forward_origin", None)
+    if origin and getattr(origin, "type", None) == "channel":
+        return origin.chat.id, origin.message_id
+    chat = getattr(msg, "forward_from_chat", None)
+    mid = getattr(msg, "forward_from_message_id", None)
+    if chat and mid:
+        return chat.id, mid
+    return None, None
 
-@router.callback_query(F.data=="adm:payments")
-async def payments(call):
-    if not await allowed(call.from_user.id,"payments"): return await denied(call)
-    ps=await db.pending_payments()
-    if not ps: await call.message.answer("Kutilayotgan cheklar yo‘q.")
-    for p in ps:
-        await call.message.answer_photo(p["receipt_file_id"],caption=f"💳 Chek #{p['id']}\nUser: {p['user_id']}\nSumma: {p['amount']} so‘m",reply_markup=keyboards.pay_review(p["id"]))
-    await call.answer()
-@router.callback_query(F.data.startswith("pay:ok:"))
-async def approve(call,bot):
-    if not await allowed(call.from_user.id,"payments"): return await denied(call)
-    pid=int(call.data.rsplit(":",1)[1]); p=await db.review_payment(pid,call.from_user.id,"approved")
-    if not p: await call.answer("Chek avval ko‘rib chiqilgan.",show_alert=True); return
-    if p.get("tariff_id"):
-        t=next((x for x in await db.tariffs(False) if x["id"]==p["tariff_id"]),None)
-        if t: await db.activate_tariff(p["user_id"],t["days"],t.get("kind","premium"))
-    elif p.get("movie_id"):
-        await db.grant_movie_access(p["user_id"],p["movie_id"],pid)
-    try:
-        if p.get("tariff_id"):
-            await bot.send_message(p["user_id"],"✅ To‘lovingiz tasdiqlandi! Tanlagan tarifingiz faollashtirildi. Endi tarif muddati davomida tegishli kinolarni ko‘rishingiz mumkin.")
-        else:
-            await bot.send_message(p["user_id"],"✅ To‘lovingiz tasdiqlandi! Sotib olgan kinongiz endi profilingizga biriktirildi. Uni istalgan vaqtda ko‘rishingiz mumkin.")
-    except Exception: pass
-    await call.message.edit_caption((call.message.caption or "")+"\n\n✅ TASDIQLANDI"); await call.answer("Tasdiqlandi")
-@router.callback_query(F.data.startswith("pay:no:"))
-async def reject_start(call,state):
-    if not await allowed(call.from_user.id,"payments"): return await denied(call)
-    pid=int(call.data.rsplit(":",1)[1]); await state.set_state(AdminInput.value); await state.update_data(action="reject_payment",pid=pid)
-    await call.message.answer("Rad etish sababini yozing:"); await call.answer()
 
-@router.callback_query(F.data=="adm:tariffs")
-async def tariff_menu(call):
-    if not await allowed(call.from_user.id,"settings"): return await denied(call)
-    rows=[[(f"{t['title']} — {t['days']} kun / {t['price']:,} so‘m ({t.get('kind','premium')})",f"noop:{t['id']}")] for t in await db.tariffs(False)]
-    rows.append([("➕ Premium/VIP tarif qo‘shish","tariff:add")])
-    rows.append([("🔙 Orqaga","adm:home"),("🏠 Asosiy menyu","home")])
-    await call.message.answer("⭐ Tariflar:",reply_markup=keyboards.ik(rows)); await call.answer()
-@router.callback_query(F.data=="tariff:add")
-async def tariff_add(call,state):
-    if not await allowed(call.from_user.id,"settings"): return await denied(call)
-    await state.set_state(AdminInput.value); await state.update_data(action="tariff_name")
-    await call.message.answer("Tarif nomini yuboring:"); await call.answer()
+def _video_file(msg: Message):
+    if msg.video:
+        return msg.video.file_id, "video"
+    if msg.document and (msg.document.mime_type or "").startswith("video/"):
+        return msg.document.file_id, "document"
+    return None, None
 
-@router.callback_query(F.data=="adm:channels")
-async def channel_menu(call):
-    if not await allowed(call.from_user.id,"channels"): return await denied(call)
-    await call.message.answer("📢 Majburiy obuna manbalari",reply_markup=keyboards.ik([[("➕ Telegram kanal/guruh","channel:telegram"),("➕ Tashqi havola","channel:external")],[("➕ Boshqa bot","channel:bot"),("📋 Ro‘yxat","channel:list")],[("🔙 Orqaga","adm:home"),("🏠 Asosiy menyu","home")]])); await call.answer()
-@router.callback_query(F.data.startswith("channel:"))
-async def channel_action(call,state):
-    if not await allowed(call.from_user.id,"channels"): return await denied(call)
-    action=call.data.split(":")[1]
-    if action=="list":
-        rows=await db.get_channels()
-        if not rows: await call.message.answer("Manbalar yo‘q.")
-        for c in rows:
-            await call.message.answer(f"#{c['id']} · {c['title']} · {c['kind']}\n{c['url']}",reply_markup=keyboards.ik([[("🗑 O‘chirish",f"channel:del:{c['id']}")]]))
-    elif action=="del":
-        await db.remove_channel(int(call.data.rsplit(":",1)[1])); await call.message.answer("🗑 Manba o‘chirildi.")
-    else:
-        await state.set_state(AdminInput.value); await state.update_data(action="channel_title",kind=action)
-        await call.message.answer("Tugma nomini yozing:")
-    await call.answer()
 
-@router.callback_query(F.data=="adm:settings")
-async def settings(call):
-    if not await allowed(call.from_user.id,"settings"): return await denied(call)
-    fake=await db.get_setting("fake_subscription","0")
-    await call.message.answer("⚙️ Sozlamalar",reply_markup=keyboards.ik([[("🟢 Soxta obuna ON" if fake=="1" else "⚪ Soxta obuna OFF","setting:fake")],[("➕ Karta qo‘shish","card:add")],[("🔙 Orqaga","adm:home"),("🏠 Asosiy menyu","home")]])); await call.answer()
-@router.callback_query(F.data=="setting:fake")
-async def fake(call):
-    if not await allowed(call.from_user.id,"settings"): return await denied(call)
-    v="0" if await db.get_setting("fake_subscription","0")=="1" else "1"
-    await db.set_setting("fake_subscription",v); await call.answer("Sozlama yangilandi")
-@router.callback_query(F.data=="card:add")
-async def card_add(call,state):
-    if not await allowed(call.from_user.id,"settings"): return await denied(call)
-    await state.set_state(AdminInput.value); await state.update_data(action="card_number")
-    await call.message.answer("Karta raqamini yuboring:"); await call.answer()
+def _access_label(access, price=0):
+    return {
+        "free": "🆓 Bepul",
+        "paid": f"💰 Alohida pullik · {price:,} so‘m",
+        "premium": "⭐ Premium tarif",
+        "vip": "💎 VIP tarif",
+    }.get(access, "🆓 Bepul")
 
-@router.callback_query(F.data=="adm:users")
-async def users(call):
-    if not await allowed(call.from_user.id,"users"): return await denied(call)
-    await call.message.answer("👥 Foydalanuvchini boshqarish uchun Telegram ID yuboring.")
-    await call.answer()
-@router.callback_query(F.data=="adm:broadcast")
-async def broadcast_start(call,state):
-    if not await allowed(call.from_user.id,"broadcast"): return await denied(call)
-    await state.set_state(AdminInput.broadcast)
-    await call.message.answer("📣 Yuboriladigan xabar, rasm yoki videoni yuboring. Forward qilingan post ham mumkin.")
-    await call.answer()
 
-@router.message(AdminInput.broadcast)
-async def broadcast_send(msg,state,bot):
-    if not await allowed(msg.from_user.id,"broadcast"):
-        await state.clear(); return
-    data=await state.get_data()
-    mode=data.get("broadcast_mode","💬 Oddiy")
-    users=await db.all_users(); sent=failed=0
-    for u in users:
-        try:
-            if mode=="📨 Forward":
-                await bot.forward_message(u["user_id"],msg.chat.id,msg.message_id)
-            else:
-                await bot.copy_message(u["user_id"],msg.chat.id,msg.message_id)
-            sent+=1
-        except Exception:
-            failed+=1
-    await msg.answer(f"📣 Yuborish yakunlandi.\n✅ Yuborildi: {sent}\n⚠️ Yuborilmadi: {failed}")
-    await state.clear()
-
-@router.callback_query(F.data=="cancel")
-async def cancel_flow(call,state):
-    await state.clear()
-    await call.message.answer("❌ Amal bekor qilindi.",reply_markup=keyboards.admin_menu())
-    await call.answer()
-
-@router.message(F.text=="⏭ O‘tkazib yuborish")
-async def skip_flow(msg,state):
-    current=await state.get_state()
-    transitions={
-        MovieFlow.title.state: (MovieFlow.year,"title",None,"📅 Chiqqan yilini kiriting yoki o‘tkazing:",keyboards.skip()),
-        MovieFlow.year.state: (MovieFlow.genre,"year",None,"🎭 Janrni tanlang:",keyboards.genre()),
-        MovieFlow.description.state: (MovieFlow.cover,"description",None,"🖼 Poster yuboring yoki o‘tkazing:",keyboards.skip()),
-        MovieFlow.cover.state: (MovieFlow.access,"cover",None,"🔐 Kontent turini tanlang:",keyboards.paid()),
-    }
-    item=transitions.get(current)
-    if not item:
-        await msg.answer("Bu bosqichda o‘tkazib bo‘lmaydi.")
-        return
-    next_state,key,value,prompt,markup=item
-    await state.update_data(**{key:value})
-    await state.set_state(next_state)
-    await msg.answer(prompt,reply_markup=markup)
-
-# Admin paneldagi menyu tugmalari FSM ichidagi matn sifatida qabul qilinmasin.
-# Masalan, karta raqami kiritish bosqichida boshqa bo‘lim tanlansa,
-# eski karta_number holati bekor qilinadi va tegishli menyu handleriga o‘tiladi.
+# ReplyKeyboard tugmalari va komandalar faol FSM kiritish holatiga tushib qolmasin.
+# SkipHandler keyingi mos handlerga o‘tishga imkon beradi.
 ADMIN_MENU_TEXTS = {
     "🎬 Kinolar", "📊 Statistika", "📨 Xabar yuborish", "📬 Kanalga post",
     "🔎 Foydalanuvchini topish", "🔐 Majburiy kanallar", "📥 Zayavkalar",
@@ -380,294 +122,1282 @@ ADMIN_MENU_TEXTS = {
     "🔀 Tartib", "🌐 Web katalogda obuna: Yoniq", "⚪ Obuna tugmasi ko‘rinishi",
     "💡 Holat o‘zgartirish", "👥 Premium foydalanuvchilar ro‘yxati",
     "📋 Premium tariflar", "➕ Premium berish / Muddatni boshqarish",
-    "🔐 Premium kanal / guruh", "⏰ Tugash eslatmasi",
-    "➕ Karta qo‘shish", "📨 Forward", "💬 Oddiy",
-    "📌 Bitta kino", "🎚 Bitta kodga variantlar", "📦 Ko‘p kino (alohida kodlar)",
-    "🎬 Kino", "📺 Serial", "🎭 Drama", "🍥 Anime", "❌ Bekor qilish",
-    "⏭ O‘tkazib yuborish"
+    "🔐 Premium kanal / guruh", "⏰ Tugash eslatmasi", "➕ Karta qo‘shish",
+    "📨 Forward", "💬 Oddiy", "📌 Bitta kino", "🎚 Bitta kodga variantlar",
+    "📦 Ko‘p kino (alohida kodlar)", "🎬 Kino", "📺 Serial", "🎭 Drama",
+    "🍥 Anime", "❌ Bekor qilish", "➕ Janr qo‘shish", "🔢 Kino kodi",
+    "🔍 Kino qidirish", "🆕 Yangi kinolar", "🔥 Top kinolar", "⭐️ Premium",
+    "👤 Profil", "✍️ Post yasash", "📢 Kanal posti", "🏷 Janrlar",
+    "🎛 Ommaviy holat", "🔔 Yangi kino xabari", "✉️ So‘ralgan kinolar",
+    "🔐 Bepul", "💰 Alohida pullik", "⭐ Premium tarif", "💎 VIP tarif",
 }
 
+
 @router.message(F.text.in_(ADMIN_MENU_TEXTS) | F.text.startswith("/"))
-async def reset_fsm_before_admin_menu(msg,state):
-    # Menyu tugmasi hech qachon oldingi matn kiritish bosqichiga tushmasin.
+async def reset_fsm_for_menu(msg: Message, state: FSMContext):
     if await state.get_state():
         await state.clear()
     raise SkipHandler
 
 
-@router.message(AdminInput.value)
-async def admin_input(msg,state,bot):
-    d=await state.get_data(); action=d.get("action"); value=(msg.text or "").strip()
-    permission=("movies" if action in ("delete_movie","part_movie","part_media","edit_movie","edit_title","movie_price") else
-                "payments" if action=="reject_payment" else
-                "channels" if action in ("channel_title","channel_target") else "settings")
-    if not await allowed(msg.from_user.id,permission):
-        await state.clear(); await msg.answer("⛔ Ruxsat yo‘q."); return
-    if action=="delete_movie":
-        m=await db.get_movie(value)
-        if m: await db.delete_movie(m["id"]); await msg.answer("🗑 Kino o‘chirildi.")
-        else: await msg.answer("Kod topilmadi.")
+# ── Adminning asosiy oynasi ────────────────────────────────────────────────
+
+@router.message(Command("admin"))
+async def admin_home(msg: Message, state: FSMContext):
+    await state.clear()
+    if msg.from_user.id != OWNER_ID and not await db.get_admin(msg.from_user.id):
+        await msg.answer("⛔ Admin ruxsati yo‘q.")
+        return
+    await msg.answer("🛠 <b>Admin boshqaruv paneli</b>\n\nKerakli bo‘limni tanlang:", reply_markup=admin_kb())
+
+
+@router.callback_query(F.data == "adm:home")
+async def adm_home(call: CallbackQuery, state: FSMContext):
+    if not await require_call(call, "settings"):
+        return
+    await state.clear()
+    await call.message.answer("🛠 <b>Admin boshqaruv paneli</b>", reply_markup=admin_kb())
+    await call.answer()
+
+
+@router.callback_query(F.data == "back")
+async def callback_back(call: CallbackQuery, state: FSMContext):
+    await state.clear()
+    if call.from_user.id != OWNER_ID and not await db.get_admin(call.from_user.id):
+        return await require_call(call, "settings")
+    await call.message.answer("🛠 Admin panel", reply_markup=admin_kb())
+    await call.answer()
+
+
+@router.callback_query(F.data == "home")
+async def callback_home(call: CallbackQuery, state: FSMContext):
+    await state.clear()
+    await call.message.answer("🏠 Asosiy menyu", reply_markup=keyboards.main_menu())
+    await call.answer()
+
+
+@router.message(F.text == "⬅️ Admin panel")
+async def return_admin(msg: Message, state: FSMContext):
+    await state.clear()
+    if msg.from_user.id != OWNER_ID and not await db.get_admin(msg.from_user.id):
+        return await msg.answer("⛔ Admin ruxsati yo‘q.")
+    await msg.answer("🛠 <b>Admin panel</b>", reply_markup=admin_kb())
+
+
+@router.message(F.text == "◀️ Orqaga")
+async def root_back_text(msg: Message, state: FSMContext):
+    await state.clear()
+    if msg.from_user.id != OWNER_ID and not await db.get_admin(msg.from_user.id):
+        return await msg.answer("⛔ Admin ruxsati yo‘q.")
+    await msg.answer("🛠 <b>Admin panel</b>", reply_markup=admin_kb())
+
+
+@router.message(F.text == "🏠 Asosiy menyu")
+async def main_menu_text(msg: Message, state: FSMContext):
+    await state.clear()
+    await msg.answer("🏠 Asosiy menyu", reply_markup=keyboards.main_menu())
+
+
+# ── Kino boshqaruvi ────────────────────────────────────────────────────────
+
+@router.callback_query(F.data == "adm:movies")
+async def movies_menu(call: CallbackQuery):
+    if not await require_call(call, "movies"):
+        return
+    await call.message.answer("🎬 <b>Kino boshqaruvi</b>", reply_markup=keyboards.movie_admin())
+    await call.answer()
+
+
+@router.message(F.text == "🎬 Kinolar")
+async def movie_root_text(msg: Message):
+    if not await require_message(msg, "movies"):
+        return
+    await msg.answer("🎬 <b>Kinolar bo‘limi</b>", reply_markup=keyboards.movie_admin())
+
+
+@router.callback_query(F.data == "m:add")
+async def add_start(call: CallbackQuery, state: FSMContext):
+    if not await require_call(call, "movies"):
+        return
+    await state.clear()
+    await state.set_state(MovieFlow.code)
+    await call.message.answer("🔢 Takrorlanmaydigan kino kodini kiriting:", reply_markup=keyboards.back())
+    await call.answer()
+
+
+@router.message(F.text == "➕ Kino / Serial / Drama yuklash")
+async def upload_type_start(msg: Message, state: FSMContext):
+    if not await require_message(msg, "movies"):
+        return
+    await state.clear()
+    await state.update_data(action="choose_upload_type")
+    await msg.answer("➕ <b>Nima yuklaysiz?</b>", reply_markup=keyboards.upload_types())
+
+
+@router.message(F.text.in_({"🎬 Kino", "📺 Serial", "🎭 Drama", "🍥 Anime"}))
+async def upload_type_chosen(msg: Message, state: FSMContext):
+    data = await state.get_data()
+    if data.get("action") != "choose_upload_type":
+        return
+    await state.update_data(content_type=msg.text, action="choose_upload_mode")
+    await msg.answer(
+        "Yuklash turini tanlang:\n\n📌 Bitta kino — bitta kodga bitta video.\n"
+        "🎚 Bitta kodga variantlar — til yoki sifat variantlari.\n"
+        "📦 Ko‘p kino — har biriga alohida kod.",
+        reply_markup=keyboards.upload_modes(),
+    )
+
+
+@router.message(F.text.in_({"📌 Bitta kino", "🎚 Bitta kodga variantlar", "📦 Ko‘p kino (alohida kodlar)"}))
+async def upload_mode_chosen(msg: Message, state: FSMContext):
+    data = await state.get_data()
+    if data.get("action") != "choose_upload_mode":
+        return
+    mode = msg.text
+    await state.update_data(upload_mode=mode)
+    if mode != "📌 Bitta kino":
+        await msg.answer(
+            "⚠️ Ushbu yuklash rejimi uchun variant/ommaviy yuklash boshqaruvi hali ma’lumotlar bazasiga to‘liq ulanmagan.\n"
+            "Hozircha har bir kino uchun «📌 Bitta kino» rejimidan foydalaning.",
+            reply_markup=keyboards.upload_modes(),
+        )
+        return
+    await state.set_state(MovieFlow.code)
+    await msg.answer("🔢 Kino kodini kiriting:", reply_markup=keyboards.back())
+
+
+@router.message(MovieFlow.code)
+async def add_code(msg: Message, state: FSMContext):
+    if not await require_message(msg, "movies"):
         await state.clear()
-    elif action=="part_movie":
-        m=await db.get_movie(value)
-        if not m: await msg.answer("Kod topilmadi."); await state.clear(); return
-        await state.update_data(movie_id=m["id"],action="part_media")
-        await msg.answer("Qism videosini yoki manba kanal postini forward qiling.")
-    elif action=="part_media":
-        f=msg.video or msg.document
-        o=getattr(msg,"forward_origin",None)
-        chat=o.chat.id if o and getattr(o,"type",None)=="channel" else (msg.forward_from_chat.id if getattr(msg,"forward_from_chat",None) else None)
-        mid=o.message_id if o and getattr(o,"type",None)=="channel" else getattr(msg,"forward_from_message_id",None)
-        if not f and not mid: await msg.answer("Video yoki kanal posti kerak."); return
-        await db.add_part(d["movie_id"],f.file_id if f else None,chat,mid,"document" if msg.document else "video")
-        await msg.answer("✅ Kino qismi qo‘shildi."); await state.clear()
-    elif action=="edit_movie":
-        m=await db.get_movie(value)
-        if not m: await msg.answer("Kod topilmadi."); await state.clear(); return
-        await state.update_data(movie_id=m["id"],action="edit_title")
-        await msg.answer("Yangi kino nomini yozing:")
-    elif action=="edit_title":
-        await db._run("UPDATE movies SET title=? WHERE id=?",(value,d["movie_id"]))
-        await msg.answer("✅ Kino nomi yangilandi."); await state.clear()
-    elif action=="movie_price":
+        return
+    code = (msg.text or "").strip()
+    if not code:
+        await msg.answer("Kino kodini matn ko‘rinishida yuboring.")
+        return
+    if len(code) > 64:
+        await msg.answer("Kino kodi 64 belgidan oshmasin.")
+        return
+    if await db.get_movie(code):
+        await msg.answer("❌ Bu kod band. Boshqa kod kiriting.")
+        return
+    await state.update_data(code=code)
+    await state.set_state(MovieFlow.media)
+    await msg.answer("🎥 Videoni yuboring yoki kino joylangan Telegram kanal postini forward qiling.")
+
+
+@router.message(MovieFlow.media)
+async def add_media(msg: Message, state: FSMContext):
+    file_id, media_type = _video_file(msg)
+    chat_id, message_id = _forward_source(msg)
+    if not file_id and not message_id:
+        await msg.answer("❗ Video fayl yoki Telegram kanal postini forward qiling.")
+        return
+    await state.update_data(
+        video=file_id, media_type=media_type or "video",
+        source_chat_id=chat_id, source_message_id=message_id,
+    )
+    await state.set_state(MovieFlow.title)
+    await msg.answer("📝 Kino nomini kiriting yoki «⏭ O‘tkazib yuborish» tugmasini bosing:", reply_markup=keyboards.skip())
+
+
+@router.message(MovieFlow.title)
+async def add_title(msg: Message, state: FSMContext):
+    if not msg.text:
+        await msg.answer("Kino nomini matn ko‘rinishida yuboring yoki o‘tkazing.")
+        return
+    await state.update_data(title=None if msg.text == "⏭ O‘tkazib yuborish" else msg.text.strip())
+    await state.set_state(MovieFlow.year)
+    await msg.answer("📅 Chiqqan yilini kiriting yoki o‘tkazing:", reply_markup=keyboards.skip())
+
+
+@router.message(MovieFlow.year)
+async def add_year(msg: Message, state: FSMContext):
+    if not msg.text:
+        await msg.answer("Yilni matn ko‘rinishida yuboring yoki o‘tkazing.")
+        return
+    year = None if msg.text == "⏭ O‘tkazib yuborish" else msg.text.strip()
+    if year and (len(year) > 10 or not re.fullmatch(r"[0-9A-Za-z .-]+", year)):
+        await msg.answer("Yilni to‘g‘ri kiriting, masalan: 2025.")
+        return
+    await state.update_data(year=year)
+    await state.set_state(MovieFlow.genre)
+    await msg.answer("🎭 Janrni tanlang:", reply_markup=keyboards.genre())
+
+
+@router.message(MovieFlow.genre)
+async def add_genre(msg: Message, state: FSMContext):
+    value = (msg.text or "").strip()
+    data = await state.get_data()
+    if not value:
+        await msg.answer("Janrni tugmalardan tanlang yoki o‘z janringizni yozing.")
+        return
+    if value == "➕ Janr qo‘shish":
+        await state.update_data(awaiting_custom_genre=True)
+        await msg.answer("✍️ Yangi janr nomini yozing:")
+        return
+    if data.get("awaiting_custom_genre"):
+        genre = value
+        await state.update_data(awaiting_custom_genre=False)
+    elif value in ("⬅️ Orqaga", "◀️ Orqaga"):
+        await state.clear()
+        await msg.answer("🎬 Kino boshqaruvi", reply_markup=keyboards.movie_admin())
+        return
+    else:
+        genre = value.removeprefix("🎭 ").strip()
+    await state.update_data(genre=genre or None)
+    await state.set_state(MovieFlow.description)
+    await msg.answer("📄 Tavsif yozing yoki o‘tkazing:", reply_markup=keyboards.skip())
+
+
+@router.message(MovieFlow.description)
+async def add_desc(msg: Message, state: FSMContext):
+    if not msg.text:
+        await msg.answer("Tavsifni matn ko‘rinishida yuboring yoki o‘tkazing.")
+        return
+    await state.update_data(description=None if msg.text == "⏭ O‘tkazib yuborish" else msg.text.strip())
+    await state.set_state(MovieFlow.cover)
+    await msg.answer("🖼 Poster rasmini yuboring yoki o‘tkazing:", reply_markup=keyboards.skip())
+
+
+@router.message(MovieFlow.cover)
+async def add_cover(msg: Message, state: FSMContext):
+    cover = msg.photo[-1].file_id if msg.photo else None
+    if msg.text != "⏭ O‘tkazib yuborish" and not cover:
+        await msg.answer("Poster rasmi yuboring yoki «⏭ O‘tkazib yuborish»ni bosing.")
+        return
+    await state.update_data(cover=cover)
+    await state.set_state(MovieFlow.access)
+    await msg.answer("🔐 Kontent turini tanlang:", reply_markup=keyboards.paid())
+
+
+async def save_movie(msg: Message, state: FSMContext, price: int = 0):
+    data = await state.get_data()
+    try:
+        mid = await db.add_movie(
+            data["code"], data.get("title"), data.get("year"), data.get("genre"),
+            data.get("description"), data.get("video"), data.get("cover"),
+            data.get("access") != "free", price, data.get("source_chat_id"),
+            data.get("source_message_id"), data.get("access", "free"),
+            data.get("media_type", "video"),
+        )
+    except Exception:
+        log.exception("Kino bazaga saqlanmadi")
+        await msg.answer("❌ Kino saqlanmadi. Ma’lumotlar bazasi xatosi yuz berdi. Qayta urinib ko‘ring.")
+        await state.clear()
+        return
+    label = _access_label(data.get("access"), price)
+    await msg.answer(
+        f"✅ <b>Kino saqlandi!</b>\n🔢 Kod: <code>{data['code']}</code>\n"
+        f"🎬 Nom: {data.get('title') or 'Kiritilmagan'}\n🔐 Kirish: {label}",
+        reply_markup=keyboards.movie_saved(mid),
+    )
+    await state.clear()
+
+
+@router.message(MovieFlow.access)
+async def access_type(msg: Message, state: FSMContext):
+    choices = {
+        "🆓 Bepul — hamma uchun": "free",
+        "💰 Alohida pullik — bir martalik": "paid",
+        "⭐ Premium tarif bilan": "premium",
+        "💎 VIP tarif bilan": "vip",
+    }
+    access = choices.get((msg.text or "").strip())
+    if not access:
+        await msg.answer("Quyidagi tugmalardan birini tanlang:", reply_markup=keyboards.paid())
+        return
+    await state.update_data(access=access)
+    if access == "paid":
+        await state.set_state(MovieFlow.price)
+        await msg.answer("💰 Kino narxini so‘mda kiriting:")
+    else:
+        await save_movie(msg, state, 0)
+
+
+@router.message(MovieFlow.price)
+async def add_price(msg: Message, state: FSMContext):
+    try:
+        price = int((msg.text or "").replace(" ", "").replace(",", ""))
+        if price <= 0:
+            raise ValueError
+    except ValueError:
+        await msg.answer("Narx 0 dan katta butun son bo‘lishi kerak. Masalan: 15000.")
+        return
+    await save_movie(msg, state, price)
+
+
+@router.message(F.text == "📋 Kinolar ro‘yxati")
+async def movies_list_text(msg: Message):
+    if not await require_message(msg, "movies"):
+        return
+    rows = await db.movie_list(30)
+    if not rows:
+        await msg.answer("📋 Kino bazasi hozircha bo‘sh.", reply_markup=keyboards.movie_admin())
+        return
+    for movie in rows:
+        access = movie.get("access_type") or "free"
+        if access == "free" and movie.get("is_paid"):
+            access = "paid"
+        await msg.answer(
+            f"🎬 {movie.get('title') or 'Nomsiz'}\n🔢 Kod: <code>{movie['code']}</code>\n"
+            f"👁 Ko‘rish: {movie.get('views_count', 0)}\n🔐 {_access_label(access, movie.get('price', 0))}",
+            reply_markup=keyboards.ik([[("🔐 Kirish turini o‘zgartirish", f"movie:access:{movie['id']}")]]),
+        )
+
+
+@router.callback_query(F.data == "m:list")
+async def list_movies_callback(call: CallbackQuery):
+    if not await require_call(call, "movies"):
+        return
+    rows = await db.movie_list(30)
+    if not rows:
+        await call.message.answer("Kino bazasi bo‘sh.")
+    for movie in rows:
+        access = movie.get("access_type") or "free"
+        if access == "free" and movie.get("is_paid"):
+            access = "paid"
+        await call.message.answer(
+            f"🎬 {movie.get('title') or 'Nomsiz'}\nKod: <code>{movie['code']}</code> · "
+            f"Ko‘rish: {movie.get('views_count', 0)}\nKirish: {_access_label(access, movie.get('price', 0))}",
+            reply_markup=keyboards.ik([[("🔐 Kirish turini o‘zgartirish", f"movie:access:{movie['id']}")]]),
+        )
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("movie:access:"))
+async def movie_access_menu(call: CallbackQuery):
+    if not await require_call(call, "movies"):
+        return
+    try:
+        mid = int(call.data.rsplit(":", 1)[1])
+    except ValueError:
+        return await call.answer("Noto‘g‘ri kino ID.", show_alert=True)
+    movie = await db.movie_id(mid)
+    if not movie:
+        return await call.answer("Kino topilmadi.", show_alert=True)
+    rows = [
+        [("🆓 Bepul", f"movie:setaccess:{mid}:free")],
+        [("💰 Alohida pullik", f"movie:setaccess:{mid}:paid")],
+        [("⭐ Premium tarif", f"movie:setaccess:{mid}:premium")],
+        [("💎 VIP tarif", f"movie:setaccess:{mid}:vip")],
+    ]
+    await call.message.answer(f"🎬 {movie.get('title') or movie['code']}\nYangi kirish turini tanlang:", reply_markup=keyboards.ik(rows))
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("movie:setaccess:"))
+async def movie_set_access(call: CallbackQuery, state: FSMContext):
+    if not await require_call(call, "movies"):
+        return
+    try:
+        _, _, mid, access = call.data.split(":")
+        mid = int(mid)
+    except (ValueError, TypeError):
+        return await call.answer("Noto‘g‘ri so‘rov.", show_alert=True)
+    if access not in {"free", "paid", "premium", "vip"}:
+        return await call.answer("Noto‘g‘ri kirish turi.", show_alert=True)
+    movie = await db.movie_id(mid)
+    if not movie:
+        return await call.answer("Kino topilmadi.", show_alert=True)
+    if access == "paid":
+        await state.clear()
+        await state.set_state(AdminInput.value)
+        await state.update_data(action="movie_price", movie_id=mid)
+        await call.message.answer("💰 Yangi bir martalik narxni so‘mda yuboring:")
+        await call.answer()
+        return
+    await db._run(
+        "UPDATE movies SET access_type=?,is_paid=? WHERE id=?",
+        (access, access != "free", mid),
+    )
+    await call.message.answer(f"✅ Kino kirish turi yangilandi: {_access_label(access)}.")
+    await call.answer("Saqlandi")
+
+
+@router.message(F.text == "🔎 Topish / tahrirlash")
+async def find_movie_text(msg: Message, state: FSMContext):
+    if not await require_message(msg, "movies"):
+        return
+    await state.clear()
+    await state.set_state(AdminInput.value)
+    await state.update_data(action="edit_movie")
+    await msg.answer("🔎 Kino kodi yoki nomini yuboring:")
+
+
+@router.callback_query(F.data == "m:edit")
+async def edit_start(call: CallbackQuery, state: FSMContext):
+    if not await require_call(call, "movies"):
+        return
+    await state.clear()
+    await state.set_state(AdminInput.value)
+    await state.update_data(action="edit_movie")
+    await call.message.answer("Tahrirlanadigan kino kodi yoki nomini yuboring:")
+    await call.answer()
+
+
+@router.message(F.text == "🗑 Kino o‘chirish")
+async def delete_movie_text(msg: Message, state: FSMContext):
+    if not await require_message(msg, "movies"):
+        return
+    await state.clear()
+    await state.set_state(AdminInput.value)
+    await state.update_data(action="delete_movie")
+    await msg.answer("🗑 O‘chiriladigan kino kodini yuboring:")
+
+
+@router.callback_query(F.data == "m:delete")
+async def delete_start(call: CallbackQuery, state: FSMContext):
+    if not await require_call(call, "movies"):
+        return
+    await state.clear()
+    await state.set_state(AdminInput.value)
+    await state.update_data(action="delete_movie")
+    await call.message.answer("O‘chiriladigan kino kodini yuboring:")
+    await call.answer()
+
+
+@router.message(F.text == "➕ Qism qo‘shish")
+async def add_part_text(msg: Message, state: FSMContext):
+    if not await require_message(msg, "movies"):
+        return
+    await state.clear()
+    await state.set_state(AdminInput.value)
+    await state.update_data(action="part_movie")
+    await msg.answer("Qism qo‘shiladigan kino kodini yuboring:")
+
+
+@router.callback_query(F.data == "m:part")
+async def part_start(call: CallbackQuery, state: FSMContext):
+    if not await require_call(call, "movies"):
+        return
+    await state.clear()
+    await state.set_state(AdminInput.value)
+    await state.update_data(action="part_movie")
+    await call.message.answer("Qism qo‘shiladigan kino kodini yuboring:")
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("part:add:"))
+async def part_add_inline(call: CallbackQuery, state: FSMContext):
+    if not await require_call(call, "movies"):
+        return
+    try:
+        mid = int(call.data.rsplit(":", 1)[1])
+    except ValueError:
+        return await call.answer("Noto‘g‘ri kino ID.", show_alert=True)
+    if not await db.movie_id(mid):
+        return await call.answer("Kino topilmadi.", show_alert=True)
+    await state.clear()
+    await state.set_state(AdminInput.value)
+    await state.update_data(action="part_media", movie_id=mid)
+    await call.message.answer("Shu kodga navbatdagi qism videosini yoki kanal postini yuboring.")
+    await call.answer()
+
+
+@router.callback_query(F.data == "part:done")
+async def part_done(call: CallbackQuery, state: FSMContext):
+    if not await require_call(call, "movies"):
+        return
+    await state.clear()
+    await call.message.answer("✅ Kino qismlari saqlandi.", reply_markup=keyboards.movie_admin())
+    await call.answer()
+
+
+# ── Umumiy matnli kiritish jarayonlari ──────────────────────────────────────
+
+@router.message(AdminInput.value)
+async def admin_input(msg: Message, state: FSMContext, bot: Bot):
+    if not msg.text:
+        data = await state.get_data()
+        if data.get("action") not in {"part_media"}:
+            await msg.answer("Iltimos, matn yuboring.")
+            return
+    data = await state.get_data()
+    action = data.get("action")
+    value = (msg.text or "").strip()
+    permission = (
+        "movies" if action in {"delete_movie", "part_movie", "part_media", "edit_movie", "edit_title", "movie_price"}
+        else "payments" if action == "reject_payment"
+        else "channels" if action in {"channel_title", "channel_target"}
+        else "users" if action in {"find_user", "ban_user", "unban_user"}
+        else "settings"
+    )
+    if not action:
+        await state.clear()
+        await msg.answer("⚠️ Kiritish jarayoni topilmadi. Menyudan amalni qayta tanlang.", reply_markup=admin_kb())
+        return
+    if not await require_message(msg, permission):
+        await state.clear()
+        return
+
+    if action == "delete_movie":
+        movie = await db.get_movie(value)
+        if not movie:
+            await msg.answer("❌ Bunday kino kodi topilmadi. Qayta yuboring yoki bekor qiling.")
+            return
+        await db.delete_movie(movie["id"])
+        await msg.answer("🗑 Kino va unga bog‘langan qismlar o‘chirildi.", reply_markup=keyboards.movie_admin())
+        await state.clear()
+
+    elif action == "part_movie":
+        movie = await db.get_movie(value)
+        if not movie:
+            await msg.answer("❌ Kod topilmadi. Qayta yuboring.")
+            return
+        await state.update_data(movie_id=movie["id"], action="part_media")
+        await msg.answer("🎥 Qism videosini yuboring yoki kanal postini forward qiling.")
+
+    elif action == "part_media":
+        file_id, media_type = _video_file(msg)
+        chat_id, message_id = _forward_source(msg)
+        if not file_id and not message_id:
+            await msg.answer("❗ Video yoki kanal postini yuboring.")
+            return
+        await db.add_part(data["movie_id"], file_id, chat_id, message_id, media_type or "video")
+        parts = await db.parts(data["movie_id"])
+        await msg.answer(f"✅ {len(parts)}-qism saqlandi.", reply_markup=keyboards.movie_saved(data["movie_id"]))
+        await state.clear()
+
+    elif action == "edit_movie":
+        movie = await db.get_movie(value)
+        if not movie:
+            found = await db.search_movies(value, limit=1)
+            movie = found[0] if found else None
+        if not movie:
+            await msg.answer("❌ Kino topilmadi. Kod yoki nomni tekshiring.")
+            return
+        await state.update_data(movie_id=movie["id"], action="edit_title")
+        await msg.answer(f"🎬 {movie.get('title') or movie['code']}\nYangi kino nomini yuboring:")
+
+    elif action == "edit_title":
+        if not value:
+            await msg.answer("Kino nomi bo‘sh bo‘lmasin.")
+            return
+        await db._run("UPDATE movies SET title=? WHERE id=?", (value[:250], data["movie_id"]))
+        await msg.answer("✅ Kino nomi yangilandi.", reply_markup=keyboards.movie_admin())
+        await state.clear()
+
+    elif action == "movie_price":
         try:
-            price=int(value.replace(" ","").replace(",",""))
-            if price<=0: raise ValueError
+            price = int(value.replace(" ", "").replace(",", ""))
+            if price <= 0:
+                raise ValueError
         except ValueError:
             await msg.answer("Narx 0 dan katta butun son bo‘lishi kerak. Qayta yuboring.")
             return
-        await db._run("UPDATE movies SET price=$1,access_type='paid',is_paid=TRUE WHERE id=$2",(price,d["movie_id"]))
-        await msg.answer(f"✅ Kino alohida pullik qilindi. Yangi narx: <b>{price:,} so‘m</b>.")
+        await db._run(
+            "UPDATE movies SET price=?,access_type='paid',is_paid=TRUE WHERE id=?",
+            (price, data["movie_id"]),
+        )
+        await msg.answer(f"✅ Kino alohida pullik qilindi. Narx: <b>{price:,} so‘m</b>.")
         await state.clear()
-    elif action=="reject_payment":
-        p=await db.review_payment(d["pid"],msg.from_user.id,"rejected",value)
-        if p:
-            try: await bot.send_message(p["user_id"],"❌ To‘lov rad etildi. Sabab: "+value)
-            except Exception: pass
-        await msg.answer("Rad etish yakunlandi."); await state.clear()
-    elif action=="tariff_name":
-        await state.update_data(name=value,action="tariff_days"); await msg.answer("Kunlar soni:")
-    elif action=="tariff_days":
-        try: days=int(value); assert days>0
-        except Exception: await msg.answer("Musbat butun son kiriting."); return
-        await state.update_data(days=days,action="tariff_price"); await msg.answer("Narxni so‘mda kiriting:")
-    elif action=="tariff_price":
-        try: price=int(value); assert price>=0
-        except Exception: await msg.answer("0 yoki musbat raqam kiriting."); return
-        await state.update_data(price=price,action="tariff_kind"); await msg.answer("Tarif turini yozing: premium yoki vip")
-    elif action=="tariff_kind":
-        kind=value.lower()
-        if kind not in ("premium","vip"): await msg.answer("premium yoki vip deb yozing."); return
-        await db.add_tariff(d["name"],d["days"],d["price"],kind)
-        await msg.answer("✅ Tarif yaratildi."); await state.clear()
-    elif action=="card_number":
-        number=value.replace(" ","")
-        if not number.isdigit() or len(number)<13 or len(number)>19: await msg.answer("Karta raqamini to‘g‘ri kiriting."); return
-        await state.update_data(number=number,action="card_holder"); await msg.answer("Karta egasining ism-familiyasini yozing:")
-    elif action=="card_holder":
-        await db.add_card(d["number"],value); await msg.answer("✅ Karta saqlandi."); await state.clear()
-    elif action=="channel_title":
-        await state.update_data(title=value,action="channel_target"); await msg.answer("Telegram chat ID yoki to‘liq https:// havolani yuboring:")
-    elif action=="channel_target":
-        kind=d["kind"]
-        raw=value.strip()
-        if kind=="telegram":
-            # A'zolik tekshiruvi uchun t.me URL emas, Telegram chat username yoki -100 ID saqlanadi.
-            target=raw
-            if "t.me/" in raw:
-                tail=raw.split("t.me/",1)[1].split("?",1)[0].strip("/")
-                if tail.startswith("+") or tail.startswith("joinchat/"):
-                    await msg.answer("🔐 Yopiq kanal taklif havolasi a'zolikni tekshirish uchun yetarli emas. Bot admin bo‘lgan kanalning -100... chat ID sini yuboring.")
-                    return
-                target=tail.split("/",1)[0]
-            if target.startswith("@"): target=target[1:]
-            if not (target.startswith("-100") and target[1:].isdigit()) and not re.fullmatch(r"[A-Za-z0-9_]{5,}",target):
-                await msg.answer("Kanal username (@kanal), t.me/kanal havolasi yoki -100... chat ID yuboring.")
-                return
-            chat_id=target if target.startswith("-100") else "@"+target
-            url=raw if raw.startswith(("https://","http://")) else "https://t.me/"+target.lstrip("@")
-            await db.add_channel(d["title"],chat_id,url,"telegram")
+
+    elif action == "reject_payment":
+        payment = await db.review_payment(data["pid"], msg.from_user.id, "rejected", value or "Sabab ko‘rsatilmagan")
+        if not payment:
+            await msg.answer("⚠️ Chek topilmadi yoki avval ko‘rib chiqilgan.")
         else:
-            url=raw if raw.startswith(("https://","http://")) else "https://t.me/"+raw.lstrip("@")
-            await db.add_channel(d["title"],None,url,"external" if kind=="external" else "bot")
-        await msg.answer("✅ Obuna tugmasi qo‘shildi."); await state.clear()
+            try:
+                await bot.send_message(payment["user_id"], "❌ To‘lov rad etildi.\nSabab: " + (value or "Sabab ko‘rsatilmagan"))
+            except Exception:
+                pass
+            await msg.answer("✅ Chek rad etildi.")
+        await state.clear()
+
+    elif action == "tariff_name":
+        if not value:
+            await msg.answer("Tarif nomini kiriting.")
+            return
+        await state.update_data(name=value[:100], action="tariff_days")
+        await msg.answer("📅 Tarif necha kun amal qiladi? Musbat butun son kiriting:")
+
+    elif action == "tariff_days":
+        try:
+            days = int(value)
+            if days <= 0 or days > 36500:
+                raise ValueError
+        except ValueError:
+            await msg.answer("Kunlar soni 1 dan 36500 gacha bo‘lgan butun son bo‘lsin.")
+            return
+        await state.update_data(days=days, action="tariff_price")
+        await msg.answer("💰 Tarif narxini so‘mda kiriting:")
+
+    elif action == "tariff_price":
+        try:
+            price = int(value.replace(" ", "").replace(",", ""))
+            if price < 0:
+                raise ValueError
+        except ValueError:
+            await msg.answer("Narx 0 yoki undan katta butun son bo‘lsin.")
+            return
+        await state.update_data(price=price, action="tariff_kind")
+        await msg.answer("Tarif turini tanlash uchun «premium» yoki «vip» deb yozing:")
+
+    elif action == "tariff_kind":
+        kind = value.lower()
+        if kind not in {"premium", "vip"}:
+            await msg.answer("Faqat premium yoki vip deb yozing.")
+            return
+        await db.add_tariff(data["name"], data["days"], data["price"], kind)
+        await msg.answer("✅ Tarif yaratildi.", reply_markup=keyboards.premium_menu())
+        await state.clear()
+
+    elif action == "card_number":
+        number = re.sub(r"[\s-]", "", value)
+        if not number.isdigit() or not 13 <= len(number) <= 19:
+            await msg.answer("Karta raqamini to‘g‘ri kiriting (13–19 raqam).")
+            return
+        await state.update_data(number=number, action="card_holder")
+        await msg.answer("👤 Karta egasining ism-familiyasini kiriting:")
+
+    elif action == "card_holder":
+        if len(value) < 3:
+            await msg.answer("Karta egasining ism-familiyasini to‘liq kiriting.")
+            return
+        await db.add_card(data["number"], value[:120])
+        await msg.answer("✅ Karta saqlandi.", reply_markup=keyboards.premium_menu())
+        await state.clear()
+
+    elif action == "channel_title":
+        if not value:
+            await msg.answer("Tugma nomini kiriting.")
+            return
+        await state.update_data(title=value[:100], action="channel_target")
+        await msg.answer("Telegram chat ID, @username yoki to‘liq https:// havolani yuboring:")
+
+    elif action == "channel_target":
+        kind = data.get("kind", "telegram")
+        raw = value.strip()
+        if not raw:
+            await msg.answer("Havola yoki chat ID kiriting.")
+            return
+        if kind == "telegram":
+            target = raw
+            if "t.me/" in raw:
+                tail = raw.split("t.me/", 1)[1].split("?", 1)[0].strip("/")
+                if tail.startswith("+") or tail.startswith("joinchat/"):
+                    await msg.answer("Yopiq taklif havolasi orqali a’zolikni tekshirib bo‘lmaydi. Bot admin bo‘lgan kanalning -100... ID sini yuboring.")
+                    return
+                target = tail.split("/", 1)[0]
+            target = target.lstrip("@")
+            if not (target.startswith("-100") and target[1:].isdigit()) and not re.fullmatch(r"[A-Za-z0-9_]{5,}", target):
+                await msg.answer("Kanal @username, t.me/kanal yoki -100... chat ID yuboring.")
+                return
+            chat_id = target if target.startswith("-100") else "@" + target
+            url = raw if raw.startswith(("https://", "http://")) else "https://t.me/" + target.lstrip("@")
+            await db.add_channel(data["title"], chat_id, url, "telegram")
+        else:
+            if not raw.startswith(("https://", "http://")):
+                await msg.answer("To‘liq https:// havolani yuboring.")
+                return
+            await db.add_channel(data["title"], None, raw, "external" if kind == "external" else "bot")
+        await msg.answer("✅ Obuna manbasi qo‘shildi.", reply_markup=keyboards.channel_menu())
+        await state.clear()
+
+    elif action == "find_user":
+        try:
+            uid = int(value)
+        except ValueError:
+            await msg.answer("Telegram ID faqat raqamlardan iborat bo‘lishi kerak.")
+            return
+        user = await db.get_user(uid)
+        if not user:
+            await msg.answer("❌ Foydalanuvchi bazadan topilmadi.")
+            await state.clear()
+            return
+        status = "🚫 Bloklangan" if user.get("is_banned") else "🟢 Faol"
+        await msg.answer(
+            f"👤 <b>Foydalanuvchi</b>\nID: <code>{uid}</code>\n"
+            f"Ism: {user.get('full_name') or '—'}\nUsername: @{user.get('username') or '—'}\n"
+            f"Holat: {status}",
+            reply_markup=keyboards.ik([
+                [("🚫 Bloklash", f"user:ban:{uid}"), ("✅ Blokdan chiqarish", f"user:unban:{uid}")],
+                [("🔙 Orqaga", "adm:home")],
+            ]),
+        )
+        await state.clear()
+
     else:
-        await msg.answer("Bu amal uchun ma'lumot kiritish oqimi topilmadi."); await state.clear()
+        await msg.answer("⚠️ Bu amal tanilmadi. Admin menyusidan qayta boshlang.")
+        await state.clear()
 
 
-# ── Screenshot uslubidagi ReplyKeyboard menyu yo‘naltirishlari ──
-@router.message(F.text=="🎬 Kinolar")
-async def movie_root_text(msg):
-    if not await allowed(msg.from_user.id,"movies"): return await msg.answer("⛔ Ruxsat yo‘q.")
-    await msg.answer("🎬 <b>Kinolar bo‘limi</b>\n\nJami kinolar va videolarni shu yerdan boshqaring.",reply_markup=keyboards.movie_admin())
+# ── Kino janri bosqichida maxsus tugmalar ──────────────────────────────────
 
-@router.message(F.text=="⬅️ Admin panel")
-async def return_admin(msg):
-    await msg.answer("🛠 <b>Admin panel</b>",reply_markup=keyboards.admin_menu())
+@router.message(F.text == "⏭ O‘tkazib yuborish")
+async def skip_flow(msg: Message, state: FSMContext):
+    current = await state.get_state()
+    transitions = {
+        MovieFlow.title.state: (MovieFlow.year, "title", None, "📅 Chiqqan yilini kiriting yoki o‘tkazing:", keyboards.skip()),
+        MovieFlow.year.state: (MovieFlow.genre, "year", None, "🎭 Janrni tanlang:", keyboards.genre()),
+        MovieFlow.description.state: (MovieFlow.cover, "description", None, "🖼 Poster yuboring yoki o‘tkazing:", keyboards.skip()),
+        MovieFlow.cover.state: (MovieFlow.access, "cover", None, "🔐 Kontent turini tanlang:", keyboards.paid()),
+    }
+    item = transitions.get(current)
+    if not item:
+        await msg.answer("Bu bosqichda o‘tkazib bo‘lmaydi.")
+        return
+    next_state, key, value, prompt, markup = item
+    await state.update_data(**{key: value})
+    await state.set_state(next_state)
+    await msg.answer(prompt, reply_markup=markup)
 
-@router.message(F.text=="📊 Statistika")
-async def stats_text(msg):
-    if not await allowed(msg.from_user.id,"stats"): return await msg.answer("⛔ Ruxsat yo‘q.")
-    s=await db.stats()
-    await msg.answer(f"📊 <b>Statistika</b>\n\n👥 Jami foydalanuvchilar: {s['users']}\n🟢 Faol: {s['active']}\n🚫 Bloklangan: {s['banned']}\n🎬 Kinolar: {s['movies']}\n👁 Ko‘rishlar: {s['views']}\n💳 Kutilayotgan cheklar: {s['pending']}\n✅ Tasdiqlangan to‘lovlar: {s['approved']}\n💎 Premium/VIP: {s['vip']}",reply_markup=keyboards.admin_menu())
 
-@router.message(F.text=="➕ Kino / Serial / Drama yuklash")
-async def upload_type_start(msg,state):
-    if not await allowed(msg.from_user.id,"movies"): return await msg.answer("⛔ Ruxsat yo‘q.")
+# ── Statistika ─────────────────────────────────────────────────────────────
+
+async def send_stats(target):
+    stats = await db.stats()
+    await target.answer(
+        "📊 <b>Statistika</b>\n\n"
+        f"👥 Jami foydalanuvchilar: {stats['users']}\n"
+        f"🟢 Faol (30 kun): {stats['active']}\n"
+        f"🚫 Bloklangan: {stats['banned']}\n"
+        f"🎬 Kinolar: {stats['movies']}\n"
+        f"👁 Ko‘rishlar: {stats['views']}\n"
+        f"💳 Kutilayotgan cheklar: {stats['pending']}\n"
+        f"✅ Tasdiqlangan to‘lovlar: {stats['approved']}\n"
+        f"💎 Faol Premium/VIP: {stats['vip']}",
+    )
+
+
+@router.callback_query(F.data == "adm:stats")
+async def stats_callback(call: CallbackQuery):
+    if not await require_call(call, "stats"):
+        return
+    await send_stats(call.message)
+    await call.answer()
+
+
+@router.message(F.text == "📊 Statistika")
+async def stats_text(msg: Message):
+    if not await require_message(msg, "stats"):
+        return
+    await send_stats(msg)
+
+
+# ── To‘lovlar, cheklarni ko‘rish va tasdiqlash ───────────────────────────────
+
+@router.callback_query(F.data == "adm:payments")
+async def payments(call: CallbackQuery):
+    if not await require_call(call, "payments"):
+        return
+    pending = await db.pending_payments()
+    if not pending:
+        await call.message.answer("✅ Kutilayotgan cheklar yo‘q.")
+    for payment in pending:
+        await call.message.answer_photo(
+            payment["receipt_file_id"],
+            caption=f"💳 Chek #{payment['id']}\n👤 User: {payment['user_id']}\n💰 Summa: {payment['amount']:,} so‘m",
+            reply_markup=keyboards.pay_review(payment["id"]),
+        )
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("pay:ok:"))
+async def approve_payment(call: CallbackQuery, bot: Bot):
+    if not await require_call(call, "payments"):
+        return
+    try:
+        pid = int(call.data.rsplit(":", 1)[1])
+    except ValueError:
+        return await call.answer("Chek ID noto‘g‘ri.", show_alert=True)
+    payment = await db.review_payment(pid, call.from_user.id, "approved")
+    if not payment:
+        return await call.answer("Chek topilmadi yoki avval ko‘rib chiqilgan.", show_alert=True)
+    try:
+        if payment.get("tariff_id"):
+            tariffs = await db.tariffs(False)
+            tariff = next((x for x in tariffs if x["id"] == payment["tariff_id"]), None)
+            if not tariff:
+                raise RuntimeError("To‘lovga bog‘langan tarif topilmadi")
+            await db.activate_tariff(payment["user_id"], tariff["days"], tariff.get("kind", "premium"))
+            note = f"✅ To‘lovingiz tasdiqlandi!\n{tariff['title']} tarifi {tariff['days']} kunga faollashtirildi."
+        elif payment.get("movie_id"):
+            await db.grant_movie_access(payment["user_id"], payment["movie_id"], pid)
+            note = "✅ To‘lovingiz tasdiqlandi! Sotib olgan kinongiz profilingizga doimiy biriktirildi."
+        else:
+            note = "✅ To‘lovingiz tasdiqlandi."
+        await bot.send_message(payment["user_id"], note)
+    except Exception:
+        log.exception("To‘lov tasdiqlangach foydalanuvchiga xabar yuborilmadi yoki xizmat faollashmadi")
+    try:
+        await call.message.edit_caption((call.message.caption or "") + "\n\n✅ TASDIQLANDI", reply_markup=None)
+    except Exception:
+        pass
+    await call.answer("To‘lov tasdiqlandi")
+
+
+@router.callback_query(F.data.startswith("pay:no:"))
+async def reject_payment_start(call: CallbackQuery, state: FSMContext):
+    if not await require_call(call, "payments"):
+        return
+    try:
+        pid = int(call.data.rsplit(":", 1)[1])
+    except ValueError:
+        return await call.answer("Chek ID noto‘g‘ri.", show_alert=True)
     await state.clear()
-    await state.update_data(action="choose_upload_type")
-    await msg.answer("➕ <b>Nima yuklaysiz?</b>",reply_markup=keyboards.upload_types())
-
-@router.message(F.text.in_({"🎬 Kino","📺 Serial","🎭 Drama","🍥 Anime"}))
-async def upload_type_chosen(msg,state):
-    d=await state.get_data()
-    if d.get("action")!="choose_upload_type":
-        return
-    await state.update_data(content_type=msg.text,action="choose_upload_mode")
-    await msg.answer("Yuklash turini tanlang:\n\n📌 Bitta kino — bitta kodga bitta video.\n🎚 Bitta kodga variantlar — til yoki sifat variantlari.\n📦 Ko‘p kino — har biriga alohida kod.",reply_markup=keyboards.upload_modes())
-
-@router.message(F.text.in_({"📌 Bitta kino","🎚 Bitta kodga variantlar","📦 Ko‘p kino (alohida kodlar)"}))
-async def upload_mode_chosen(msg,state):
-    d=await state.get_data()
-    if d.get("action")!="choose_upload_mode":
-        return
-    await state.update_data(upload_mode=msg.text)
-    await state.set_state(MovieFlow.code)
-    await msg.answer("🔢 Kino kodini yozing:",reply_markup=keyboards.back())
-
-@router.message(F.text=="📋 Kinolar ro‘yxati")
-async def movies_list_text(msg):
-    if not await allowed(msg.from_user.id,"movies"): return await msg.answer("⛔ Ruxsat yo‘q.")
-    rows=await db.movie_list(30)
-    if not rows: return await msg.answer("📋 Kino bazasi hozircha bo‘sh.",reply_markup=keyboards.movie_admin())
-    body=["📋 <b>Kinolar ro‘yxati</b>"]
-    for i,m in enumerate(rows,1):
-        body.append(f"{i}. <code>{m['code']}</code> · {m.get('title') or 'Nomsiz'} · 👁 {m['views_count']}")
-    await msg.answer("\n".join(body),reply_markup=keyboards.movie_admin())
-
-@router.message(F.text=="🔎 Topish / tahrirlash")
-async def find_movie_text(msg,state):
-    if not await allowed(msg.from_user.id,"movies"): return await msg.answer("⛔ Ruxsat yo‘q.")
-    await state.set_state(AdminInput.value); await state.update_data(action="edit_movie")
-    await msg.answer("🔎 Kino kodi yoki nomini yozing — topilgan kino ma’lumotlarini shu yerdan tahrirlaysiz.",reply_markup=keyboards.back())
-
-@router.message(F.text=="➕ Qism qo‘shish")
-async def add_part_text(msg,state):
-    if not await allowed(msg.from_user.id,"movies"): return await msg.answer("⛔ Ruxsat yo‘q.")
     await state.set_state(AdminInput.value)
-    await state.update_data(action="part_movie")
-    await msg.answer("Qism qo‘shiladigan kino kodini yuboring:",reply_markup=keyboards.back())
+    await state.update_data(action="reject_payment", pid=pid)
+    await call.message.answer("❌ Chekni rad etish sababini yozing:")
+    await call.answer()
 
-@router.message(F.text=="🗑 Kino o‘chirish")
-async def delete_movie_text(msg,state):
-    if not await allowed(msg.from_user.id,"movies"): return await msg.answer("⛔ Ruxsat yo‘q.")
-    await state.set_state(AdminInput.value); await state.update_data(action="delete_movie")
-    await msg.answer("🗑 O‘chiriladigan kino kodini yuboring:",reply_markup=keyboards.back())
 
-@router.message(F.text=="🔐 Majburiy kanallar")
-async def channel_root_text(msg):
-    if not await allowed(msg.from_user.id,"channels"): return await msg.answer("⛔ Ruxsat yo‘q.")
-    rows=await db.get_channels()
-    await msg.answer(f"🔐 <b>Majburiy obuna kanallari</b>\n\nJami: {len(rows)} ta",reply_markup=keyboards.channel_menu())
+# ── Tariflar va Premium/VIP ─────────────────────────────────────────────────
 
-@router.message(F.text=="➕ Kanal qo‘shish")
-async def channel_add_text(msg):
-    if not await allowed(msg.from_user.id,"channels"): return await msg.answer("⛔ Ruxsat yo‘q.")
-    await msg.answer("Qaysi turdagi obuna manbasini qo‘shamiz?",reply_markup=keyboards.ik([
-        [("📣 Telegram kanal/guruh","channel:telegram")],
-        [("🌐 Oddiy tashqi havola","channel:external")],
-        [("🤖 Telegram bot","channel:bot")]
-    ]))
+@router.callback_query(F.data == "adm:tariffs")
+async def tariff_menu_callback(call: CallbackQuery):
+    if not await require_call(call, "settings"):
+        return
+    tariffs = await db.tariffs(False)
+    rows = [[(f"{t['title']} — {t['days']} kun / {t['price']:,} so‘m ({t.get('kind', 'premium')})", f"noop:{t['id']}")] for t in tariffs]
+    rows.append([("➕ Premium/VIP tarif qo‘shish", "tariff:add")])
+    rows.append([("🔙 Orqaga", "adm:home"), ("🏠 Asosiy menyu", "home")])
+    await call.message.answer("⭐ <b>Tariflar</b>", reply_markup=keyboards.ik(rows))
+    await call.answer()
 
-@router.message(F.text=="📋 Ro‘yxatni ko‘rish")
-async def channel_list_text(msg):
-    if not await allowed(msg.from_user.id,"channels"): return await msg.answer("⛔ Ruxsat yo‘q.")
-    rows=await db.get_channels()
-    if not rows: return await msg.answer("Hozircha majburiy kanal yo‘q.",reply_markup=keyboards.channel_menu())
-    for ch in rows:
-        await msg.answer(f"#{ch['id']} · {ch['title']}\n{ch['url']}",reply_markup=keyboards.ik([[("🗑 O‘chirish",f"channel:del:{ch['id']}")]]))
 
-@router.message(F.text=="🗑 Kanalni o‘chirish")
-async def channel_delete_text(msg):
-    if not await allowed(msg.from_user.id,"channels"): return await msg.answer("⛔ Ruxsat yo‘q.")
-    rows=await db.get_channels()
-    if not rows: return await msg.answer("O‘chirish uchun kanal yo‘q.")
-    for ch in rows:
-        await msg.answer(f"{ch['id']} — {ch['title']}",reply_markup=keyboards.ik([[("🗑 O‘chirish",f"channel:del:{ch['id']}")]]))
+@router.callback_query(F.data == "tariff:add")
+async def tariff_add(call: CallbackQuery, state: FSMContext):
+    if not await require_call(call, "settings"):
+        return
+    await state.clear()
+    await state.set_state(AdminInput.value)
+    await state.update_data(action="tariff_name")
+    await call.message.answer("Tarif nomini yuboring:")
+    await call.answer()
 
-@router.message(F.text=="💎 Premium/VIP sozlash")
-async def premium_root_text(msg):
-    if not await allowed(msg.from_user.id,"settings"): return await msg.answer("⛔ Ruxsat yo‘q.")
-    ts=await db.tariffs(False)
-    await msg.answer(f"💎 <b>Premium/VIP sozlamalari</b>\n\nTariflar: {len(ts)} ta\nQuyidagi tugmalardan boshqaring.",reply_markup=keyboards.premium_menu())
 
-@router.message(F.text=="📋 Premium tariflar")
-async def premium_tariffs_text(msg):
-    if not await allowed(msg.from_user.id,"settings"): return await msg.answer("⛔ Ruxsat yo‘q.")
-    ts=await db.tariffs(False)
-    if not ts: return await msg.answer("Tariflar hali yaratilmagan.")
-    lines=["📋 <b>Premium/VIP tariflari</b>"]
-    for t in ts: lines.append(f"• {t['title']} — {t['days']} kun — {t['price']:,} so‘m — {t['kind']}")
-    await msg.answer("\n".join(lines),reply_markup=keyboards.premium_menu())
+@router.message(F.text == "💎 Premium/VIP sozlash")
+async def premium_root_text(msg: Message):
+    if not await require_message(msg, "settings"):
+        return
+    tariffs = await db.tariffs(False)
+    await msg.answer(
+        f"💎 <b>Premium/VIP sozlamalari</b>\n\nTariflar: {len(tariffs)} ta",
+        reply_markup=keyboards.premium_menu(),
+    )
 
-@router.message(F.text=="💳 To‘lov tizimlari")
-async def payment_systems_text(msg):
-    if not await allowed(msg.from_user.id,"settings"): return await msg.answer("⛔ Ruxsat yo‘q.")
-    cs=await db.cards()
-    lines=["💳 <b>To‘lov tizimlari</b>"]
-    lines += [f"• {x['number']} — {x['holder']}" for x in cs] or ["Hali karta qo‘shilmagan."]
-    await msg.answer("\n".join(lines),reply_markup=keyboards.rk([["➕ Karta qo‘shish"],["⬅️ Orqaga"]]))
 
-@router.message(F.text=="➕ Karta qo‘shish")
-async def card_add_text(msg,state):
-    if not await allowed(msg.from_user.id,"settings"): return await msg.answer("⛔ Ruxsat yo‘q.")
-    await state.set_state(AdminInput.value); await state.update_data(action="card_number")
-    await msg.answer("Karta raqamini yuboring:",reply_markup=keyboards.back())
+@router.message(F.text == "📋 Premium tariflar")
+async def premium_tariffs_text(msg: Message):
+    if not await require_message(msg, "settings"):
+        return
+    tariffs = await db.tariffs(False)
+    if not tariffs:
+        await msg.answer("Tariflar hali yaratilmagan.", reply_markup=keyboards.premium_menu())
+        return
+    lines = ["📋 <b>Premium/VIP tariflari</b>"]
+    for tariff in tariffs:
+        lines.append(f"• {tariff['title']} — {tariff['days']} kun — {tariff['price']:,} so‘m — {tariff.get('kind', 'premium')}")
+    await msg.answer("\n".join(lines), reply_markup=keyboards.premium_menu())
 
-@router.message(F.text=="📥 Zayavkalar")
-async def requests_text(msg):
-    if not await allowed(msg.from_user.id,"channels"): return await msg.answer("⛔ Ruxsat yo‘q.")
-    await msg.answer("📥 Join-request arizalari ro‘yxati Telegram bot API imkoniyatlari doirasida ko‘rsatiladi.")
 
-@router.message(F.text=="📨 Xabar yuborish")
-async def broadcast_menu_text(msg):
-    if not await allowed(msg.from_user.id,"broadcast"): return await msg.answer("⛔ Ruxsat yo‘q.")
-    await msg.answer("📨 Xabar foydalanuvchilarga qanday yuborilsin?",reply_markup=keyboards.broadcast_types())
+# ── Karta boshqaruvi ────────────────────────────────────────────────────────
 
-@router.message(F.text.in_({"💬 Oddiy","📨 Forward"}))
-async def broadcast_type_text(msg,state):
-    if not await allowed(msg.from_user.id,"broadcast"): return await msg.answer("⛔ Ruxsat yo‘q.")
+async def show_cards(target):
+    cards = await db.cards()
+    lines = ["💳 <b>To‘lov kartalari</b>"]
+    lines.extend(f"• <code>{c['number']}</code> — {c['holder']}" for c in cards)
+    if not cards:
+        lines.append("Hali karta qo‘shilmagan.")
+    await target.answer("\n".join(lines), reply_markup=keyboards.rk([["➕ Karta qo‘shish"], ["⬅️ Orqaga"]]))
+
+
+@router.message(F.text == "💳 To‘lov tizimlari")
+async def payment_systems_text(msg: Message):
+    if not await require_message(msg, "settings"):
+        return
+    await show_cards(msg)
+
+
+@router.callback_query(F.data == "adm:settings")
+async def settings_callback(call: CallbackQuery):
+    if not await require_call(call, "settings"):
+        return
+    fake = await db.get_setting("fake_subscription", "0")
+    await call.message.answer(
+        "⚙️ <b>Sozlamalar</b>",
+        reply_markup=keyboards.ik([
+            [("🟢 Soxta obuna ON" if fake == "1" else "⚪ Soxta obuna OFF", "setting:fake")],
+            [("➕ Karta qo‘shish", "card:add")],
+            [("🔙 Orqaga", "adm:home"), ("🏠 Asosiy menyu", "home")],
+        ]),
+    )
+    await call.answer()
+
+
+@router.callback_query(F.data == "setting:fake")
+async def fake_subscription_toggle(call: CallbackQuery):
+    if not await require_call(call, "settings"):
+        return
+    value = "0" if await db.get_setting("fake_subscription", "0") == "1" else "1"
+    await db.set_setting("fake_subscription", value)
+    await call.answer("Soxta obuna " + ("yoqildi" if value == "1" else "o‘chirildi"))
+    fake = await db.get_setting("fake_subscription", "0")
+    await call.message.answer("⚙️ Sozlama yangilandi: " + ("🟢 ON" if fake == "1" else "⚪ OFF"))
+
+
+@router.callback_query(F.data == "card:add")
+async def card_add_callback(call: CallbackQuery, state: FSMContext):
+    if not await require_call(call, "settings"):
+        return
+    await state.clear()
+    await state.set_state(AdminInput.value)
+    await state.update_data(action="card_number")
+    await call.message.answer("💳 Karta raqamini yuboring:")
+    await call.answer()
+
+
+@router.message(F.text == "➕ Karta qo‘shish")
+async def card_add_text(msg: Message, state: FSMContext):
+    if not await require_message(msg, "settings"):
+        return
+    await state.clear()
+    await state.set_state(AdminInput.value)
+    await state.update_data(action="card_number")
+    await msg.answer("💳 Karta raqamini yuboring:")
+
+
+# ── Majburiy obuna manbalari ────────────────────────────────────────────────
+
+@router.callback_query(F.data == "adm:channels")
+async def channel_menu_callback(call: CallbackQuery):
+    if not await require_call(call, "channels"):
+        return
+    await call.message.answer(
+        "📢 <b>Majburiy obuna manbalari</b>",
+        reply_markup=keyboards.ik([
+            [("➕ Telegram kanal/guruh", "channel:telegram")],
+            [("➕ Tashqi havola", "channel:external")],
+            [("➕ Boshqa bot", "channel:bot")],
+            [("📋 Ro‘yxat", "channel:list")],
+            [("🔙 Orqaga", "adm:home"), ("🏠 Asosiy menyu", "home")],
+        ]),
+    )
+    await call.answer()
+
+
+@router.message(F.text == "🔐 Majburiy kanallar")
+async def channel_root_text(msg: Message):
+    if not await require_message(msg, "channels"):
+        return
+    channels = await db.get_channels()
+    await msg.answer(f"🔐 <b>Majburiy obuna manbalari</b>\n\nJami: {len(channels)} ta", reply_markup=keyboards.channel_menu())
+
+
+@router.message(F.text == "➕ Kanal qo‘shish")
+async def channel_add_text(msg: Message):
+    if not await require_message(msg, "channels"):
+        return
+    await msg.answer(
+        "Qaysi turdagi obuna manbasini qo‘shamiz?",
+        reply_markup=keyboards.ik([
+            [("📣 Telegram kanal/guruh", "channel:telegram")],
+            [("🌐 Oddiy tashqi havola", "channel:external")],
+            [("🤖 Telegram bot", "channel:bot")],
+        ]),
+    )
+
+
+@router.callback_query(F.data.startswith("channel:"))
+async def channel_action(call: CallbackQuery, state: FSMContext):
+    if not await require_call(call, "channels"):
+        return
+    parts = call.data.split(":")
+    action = parts[1] if len(parts) > 1 else ""
+    if action == "list":
+        channels = await db.get_channels()
+        if not channels:
+            await call.message.answer("Hozircha obuna manbalari yo‘q.")
+        for channel in channels:
+            await call.message.answer(
+                f"#{channel['id']} · {channel['title']} · {channel['kind']}\n{channel['url']}",
+                reply_markup=keyboards.ik([[("🗑 O‘chirish", f"channel:del:{channel['id']}")]]),
+            )
+    elif action == "del" and len(parts) == 3:
+        try:
+            cid = int(parts[2])
+        except ValueError:
+            return await call.answer("Manba ID noto‘g‘ri.", show_alert=True)
+        await db.remove_channel(cid)
+        await call.message.answer("🗑 Obuna manbasi o‘chirildi.")
+    elif action in {"telegram", "external", "bot"}:
+        await state.clear()
+        await state.set_state(AdminInput.value)
+        await state.update_data(action="channel_title", kind=action)
+        await call.message.answer("Tugma nomini yozing:")
+    else:
+        await call.answer("Noma’lum amal.", show_alert=True)
+        return
+    await call.answer()
+
+
+@router.message(F.text == "📋 Ro‘yxatni ko‘rish")
+async def channel_list_text(msg: Message):
+    if not await require_message(msg, "channels"):
+        return
+    channels = await db.get_channels()
+    if not channels:
+        await msg.answer("Hozircha majburiy kanal yo‘q.", reply_markup=keyboards.channel_menu())
+        return
+    for channel in channels:
+        await msg.answer(
+            f"#{channel['id']} · {channel['title']} · {channel['kind']}\n{channel['url']}",
+            reply_markup=keyboards.ik([[("🗑 O‘chirish", f"channel:del:{channel['id']}")]]),
+        )
+
+
+@router.message(F.text == "🗑 Kanalni o‘chirish")
+async def channel_delete_text(msg: Message):
+    if not await require_message(msg, "channels"):
+        return
+    channels = await db.get_channels()
+    if not channels:
+        await msg.answer("O‘chirish uchun kanal yo‘q.")
+        return
+    for channel in channels:
+        await msg.answer(
+            f"{channel['id']} — {channel['title']}",
+            reply_markup=keyboards.ik([[("🗑 O‘chirish", f"channel:del:{channel['id']}")]]),
+        )
+
+
+# ── Foydalanuvchilar va adminlar ────────────────────────────────────────────
+
+@router.message(F.text == "🔎 Foydalanuvchini topish")
+async def find_user_start(msg: Message, state: FSMContext):
+    if not await require_message(msg, "users"):
+        return
+    await state.clear()
+    await state.set_state(AdminInput.value)
+    await state.update_data(action="find_user")
+    await msg.answer("🔎 Foydalanuvchining Telegram ID raqamini yuboring:")
+
+
+@router.callback_query(F.data.startswith("user:ban:"))
+async def user_ban(call: CallbackQuery):
+    if not await require_call(call, "users"):
+        return
+    try:
+        uid = int(call.data.rsplit(":", 1)[1])
+    except ValueError:
+        return await call.answer("ID noto‘g‘ri.", show_alert=True)
+    await db.ban(uid, "Admin tomonidan bloklandi")
+    await call.message.answer(f"🚫 {uid} bloklandi.")
+    await call.answer("Bloklandi")
+
+
+@router.callback_query(F.data.startswith("user:unban:"))
+async def user_unban(call: CallbackQuery):
+    if not await require_call(call, "users"):
+        return
+    try:
+        uid = int(call.data.rsplit(":", 1)[1])
+    except ValueError:
+        return await call.answer("ID noto‘g‘ri.", show_alert=True)
+    await db.unban(uid)
+    await call.message.answer(f"✅ {uid} blokdan chiqarildi.")
+    await call.answer("Blokdan chiqarildi")
+
+
+@router.callback_query(F.data == "adm:users")
+async def users_callback(call: CallbackQuery, state: FSMContext):
+    if not await require_call(call, "users"):
+        return
+    await state.clear()
+    await state.set_state(AdminInput.value)
+    await state.update_data(action="find_user")
+    await call.message.answer("👥 Foydalanuvchining Telegram ID raqamini yuboring:")
+    await call.answer()
+
+
+@router.message(F.text == "👮 Adminlar")
+async def admins_text(msg: Message):
+    if not await require_message(msg, "settings"):
+        return
+    rows = await db._all("SELECT user_id,permissions FROM admins ORDER BY user_id")
+    if not rows:
+        await msg.answer("Hozircha qo‘shimcha admin yo‘q.")
+        return
+    await msg.answer("👮 <b>Adminlar</b>\n" + "\n".join(f"• <code>{row['user_id']}</code> — {row['permissions']}" for row in rows))
+
+
+# ── Broadcast: rejim tanlash alohida, kontent alohida ────────────────────────
+
+@router.message(F.text == "📨 Xabar yuborish")
+async def broadcast_menu_text(msg: Message, state: FSMContext):
+    if not await require_message(msg, "broadcast"):
+        return
+    await state.clear()
+    await msg.answer("📨 Xabar qanday yuborilsin?", reply_markup=keyboards.broadcast_types())
+
+
+@router.message(F.text.in_({"💬 Oddiy", "📨 Forward"}))
+async def broadcast_type_text(msg: Message, state: FSMContext):
+    if not await require_message(msg, "broadcast"):
+        return
+    await state.clear()
     await state.set_state(AdminInput.broadcast)
     await state.update_data(broadcast_mode=msg.text)
-    await msg.answer("✍️ Foydalanuvchilarga yuboriladigan xabarni shu yerga yuboring.")
+    await msg.answer("✍️ Endi foydalanuvchilarga yuboriladigan xabar, rasm yoki videoni yuboring.")
 
-@router.message(F.text=="📬 Kanalga post")
-async def channel_post_text(msg):
-    if not await allowed(msg.from_user.id,"broadcast"): return await msg.answer("⛔ Ruxsat yo‘q.")
-    await msg.answer("📬 <b>Postlar bo‘limi</b>\nKanal yoki guruhga post yaratish funksiyasi alohida sozlanadi.")
 
-@router.message(F.text=="👮 Adminlar")
-async def admins_text(msg):
-    if not await allowed(msg.from_user.id,"settings"): return await msg.answer("⛔ Ruxsat yo‘q.")
-    rows=await db._all("SELECT user_id,permissions FROM admins ORDER BY user_id")
-    await msg.answer("👮 <b>Adminlar</b>\n"+"\n".join(f"• {x['user_id']} — {x['permissions']}" for x in rows) if rows else "Hozircha qo‘shimcha admin yo‘q.")
+@router.callback_query(F.data == "adm:broadcast")
+async def broadcast_start(call: CallbackQuery, state: FSMContext):
+    if not await require_call(call, "broadcast"):
+        return
+    await state.clear()
+    await call.message.answer("📨 Xabar yuborish turini tanlang:", reply_markup=keyboards.broadcast_types())
+    await call.answer()
 
-@router.message(F.text=="🌐 Web Panel")
-async def web_panel_text(msg):
+
+@router.message(AdminInput.broadcast)
+async def broadcast_send(msg: Message, state: FSMContext, bot: Bot):
+    if not await require_message(msg, "broadcast"):
+        await state.clear()
+        return
+    if msg.text and msg.text in ADMIN_MENU_TEXTS:
+        await state.clear()
+        raise SkipHandler
+    data = await state.get_data()
+    mode = data.get("broadcast_mode", "💬 Oddiy")
+    users = await db.all_users()
+    sent = 0
+    failed = 0
+    await msg.answer(f"⏳ Xabar yuborish boshlandi. Jami: {len(users)} ta foydalanuvchi.")
+    for user in users:
+        uid = user["user_id"]
+        try:
+            if mode == "📨 Forward":
+                await bot.forward_message(uid, msg.chat.id, msg.message_id)
+            else:
+                await bot.copy_message(uid, msg.chat.id, msg.message_id)
+            sent += 1
+        except Exception:
+            failed += 1
+    await msg.answer(f"📣 <b>Yuborish yakunlandi</b>\n✅ Yuborildi: {sent}\n⚠️ Yuborilmadi: {failed}")
+    await state.clear()
+
+
+# ── Kanalga post ────────────────────────────────────────────────────────────
+
+@router.message(F.text == "📬 Kanalga post")
+async def channel_post_start(msg: Message, state: FSMContext):
+    if not await require_message(msg, "broadcast"):
+        return
+    await state.clear()
+    await state.set_state(ChannelPostFlow.target)
+    await msg.answer("📬 Post yuboriladigan kanalning @username yoki chat ID sini yuboring:")
+
+
+@router.message(ChannelPostFlow.target)
+async def channel_post_target(msg: Message, state: FSMContext):
+    target = (msg.text or "").strip()
+    if not target:
+        await msg.answer("Kanal @username yoki chat ID sini yuboring.")
+        return
+    if target.startswith("https://t.me/"):
+        target = "@" + target.rsplit("/", 1)[-1].lstrip("@")
+    await state.update_data(channel_target=target)
+    await state.set_state(ChannelPostFlow.content)
+    await msg.answer("✍️ Kanalga joylanadigan matn, rasm yoki videoni yuboring:")
+
+
+@router.message(ChannelPostFlow.content)
+async def channel_post_send(msg: Message, state: FSMContext, bot: Bot):
+    if not await require_message(msg, "broadcast"):
+        await state.clear()
+        return
+    data = await state.get_data()
+    target = data.get("channel_target")
+    try:
+        await bot.copy_message(target, msg.chat.id, msg.message_id)
+        await msg.answer("✅ Post kanalga yuborildi.")
+    except Exception:
+        log.exception("Kanalga post yuborilmadi")
+        await msg.answer("❌ Post yuborilmadi. Bot kanalga administrator qilib qo‘shilganini va chat ID to‘g‘riligini tekshiring.")
+    await state.clear()
+
+
+# ── So‘rovlar va qo‘shimcha menyular ────────────────────────────────────────
+
+@router.message(F.text == "📥 Zayavkalar")
+async def requests_text(msg: Message):
+    if not await require_message(msg, "channels"):
+        return
+    rows = await db._all("SELECT id,user_id,request_text,status,created_at FROM movie_requests WHERE status='new' ORDER BY id DESC LIMIT 30")
+    if not rows:
+        await msg.answer("📥 Yangi zayavkalar yo‘q.")
+        return
+    for row in rows:
+        await msg.answer(
+            f"📥 Zayavka #{row['id']}\n👤 User: <code>{row['user_id']}</code>\n"
+            f"📝 {row['request_text']}",
+            reply_markup=keyboards.ik([[("✅ Bajarildi", f"request:done:{row['id']}"), ("❌ Rad etish", f"request:reject:{row['id']}")]]),
+        )
+
+
+@router.callback_query(F.data.startswith("request:"))
+async def request_update(call: CallbackQuery):
+    if not await require_call(call, "channels"):
+        return
+    parts = call.data.split(":")
+    if len(parts) != 3 or parts[1] not in {"done", "reject"}:
+        return await call.answer("Noto‘g‘ri so‘rov.", show_alert=True)
+    try:
+        rid = int(parts[2])
+    except ValueError:
+        return await call.answer("ID noto‘g‘ri.", show_alert=True)
+    status = "done" if parts[1] == "done" else "rejected"
+    result = await db._run("UPDATE movie_requests SET status=? WHERE id=? AND status='new'", (status, rid))
+    await call.message.answer("✅ Zayavka yangilandi." if result else "Zayavka topilmadi yoki avval ko‘rilgan.")
+    await call.answer()
+
+
+@router.message(F.text == "🌐 Web Panel")
+async def web_panel_text(msg: Message):
+    if not await require_message(msg, "settings"):
+        return
     from config import WEBAPP_URL
     if WEBAPP_URL:
-        await msg.answer("🌐 Web Panel: "+WEBAPP_URL)
+        await msg.answer("🌐 Web Panel: " + WEBAPP_URL)
     else:
         await msg.answer("🌐 Web Panel manzili hali sozlanmagan.")
 
-@router.message(F.text=="🔗 Referal")
-async def referral_text(msg):
-    await msg.answer(f"🔗 Referal havolangiz:\nhttps://t.me/{(await msg.bot.get_me()).username}?start=ref_{msg.from_user.id}")
 
-@router.message(F.text=="🏠 Asosiy menyu")
-async def main_menu_text(msg):
-    await msg.answer("🏠 Asosiy menyu",reply_markup=keyboards.main_menu())
+@router.message(F.text == "🔗 Referal")
+async def referral_text(msg: Message):
+    if not await require_message(msg, "settings"):
+        return
+    username = (await msg.bot.get_me()).username
+    await msg.answer(f"🔗 Referal havolangiz:\nhttps://t.me/{username}?start=ref_{msg.from_user.id}")
 
-@router.message(F.text=="◀️ Orqaga")
-async def root_back_text(msg):
-    await msg.answer("🛠 <b>Admin panel</b>",reply_markup=keyboards.admin_menu())
+
+@router.message(F.text == "📢 Botdagi reklama")
+async def ads_text(msg: Message):
+    if not await require_message(msg, "settings"):
+        return
+    ads = await db._all("SELECT id,title,placement,active FROM advertisements ORDER BY id DESC LIMIT 30")
+    if not ads:
+        await msg.answer("📢 Hozircha reklama qo‘shilmagan. Reklama boshqaruvi uchun alohida yaratish/tahrirlash oynasi kerak.")
+        return
+    lines = ["📢 <b>Reklamalar</b>"]
+    for ad in ads:
+        lines.append(f"#{ad['id']} · {ad.get('title') or 'Nomsiz'} · {ad['placement']} · {'🟢 Faol' if ad['active'] else '⚪ O‘chiq'}")
+    await msg.answer("\n".join(lines))
+
+
+# ── Bekor qilish ────────────────────────────────────────────────────────────
+
+@router.callback_query(F.data == "cancel")
+async def cancel_flow(call: CallbackQuery, state: FSMContext):
+    await state.clear()
+    await call.message.answer("❌ Amal bekor qilindi.", reply_markup=admin_kb())
+    await call.answer()
+
+
+@router.message(F.text == "❌ Bekor qilish")
+async def cancel_text(msg: Message, state: FSMContext):
+    await state.clear()
+    await msg.answer("❌ Amal bekor qilindi.", reply_markup=admin_kb())
