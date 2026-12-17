@@ -100,8 +100,6 @@ class PublicMenuAccessTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(target.answer.await_args.kwargs.get("reply_markup"))
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 class MovieDeliveryTests(unittest.IsolatedAsyncioTestCase):
     async def test_search_query_is_parameterized_and_paginated(self):
@@ -137,3 +135,6 @@ class MovieDeliveryTests(unittest.IsolatedAsyncioTestCase):
         bot.send_video.assert_awaited_once()
         bot.copy_message.assert_awaited_once()
 
+
+if __name__ == "__main__":
+    unittest.main()
