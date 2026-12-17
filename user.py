@@ -97,23 +97,27 @@ async def show_advertisements(target, placement="home"):
 
 
 async def card(target,m):
-    title=html.escape(str(m.get("title") or "Nomsiz kino"))
-    code=html.escape(str(m.get("code") or ""))
+    # Poster caption limiti buzilmasligi uchun tavsif alohida xabar qilib yuboriladi.
+    title=html.escape(str(m.get("title") or "Nomsiz kino")[:200])
+    code=html.escape(str(m.get("code") or "")[:64])
     caption=f"🎬 <b>{title}</b>\n🔢 Kod: <code>{code}</code>"
     if m.get("year"):
-        caption+=f"\n📅 {html.escape(str(m['year']))}"
+        caption+=f"\n📅 {html.escape(str(m['year'])[:10])}"
     if m.get("genre"):
-        caption+=f"\n🎭 {html.escape(str(m['genre']))}"
-    if m.get("description"):
-        caption+=f"\n\n{html.escape(str(m['description']))}"
+        caption+=f"\n🎭 {html.escape(str(m['genre'])[:100])}"
     if m.get("access_type") in ("premium","vip","paid") or m.get("is_paid"):
         caption+="\n\n💎 Pullik kontent"
+    description=str(m.get("description") or "").strip()
+    if len(description)>3500:
+        description=description[:3500].rstrip()+"…"
     share_enabled=await db.get_setting("share_enabled","0")=="1"
     markup=keyboards.movie_card(m["id"],share_enabled)
     if m.get("cover_file_id"):
         await target.answer_photo(m["cover_file_id"],caption=caption,reply_markup=markup)
     else:
         await target.answer(caption,reply_markup=markup)
+    if description:
+        await target.answer("📄 <b>Tavsif:</b>\n"+html.escape(description))
 
 @router.message(Command("start"))
 async def start(msg:Message,bot:Bot,state:FSMContext):
