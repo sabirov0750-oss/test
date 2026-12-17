@@ -24,6 +24,12 @@ class UserFlow(StatesGroup):
     search=State()
     receipt=State()
 
+async def join_markup():
+    channels=await db.get_channels()
+    show_check=await db.get_setting("subscription_button_visible","1")=="1"
+    return keyboards.join(channels,show_check=show_check)
+
+
 async def gate(msg,bot):
     """Foydalanuvchini avval blok, keyin majburiy obuna bo‘yicha tekshiradi."""
     user=await db.get_user(msg.from_user.id)
@@ -34,7 +40,7 @@ async def gate(msg,bot):
         return True
     await msg.answer(
         "📢 Botdan foydalanish uchun avval quyidagi manbalarga obuna bo‘ling:",
-        reply_markup=keyboards.join(await db.get_channels())
+        reply_markup=await join_markup()
     )
     return False
 
