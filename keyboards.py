@@ -120,13 +120,14 @@ def paid():
 def pay_review(pid):
     return ik([[("✅ Tasdiqlash",f"pay:ok:{pid}"),("❌ Rad etish",f"pay:no:{pid}")]])
 
-def join(channels):
+def join(channels, show_check=True):
     rows=[]
     for c in channels:
         url=c.get("url") or ""
         if url.startswith(("https://","http://")):
             rows.append([InlineKeyboardButton(text=c["title"][:60],url=url)])
-    rows.append([InlineKeyboardButton(text="✅ Tekshirish",callback_data="sub:check")])
+    if show_check:
+        rows.append([InlineKeyboardButton(text="✅ Tekshirish",callback_data="sub:check")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 def movie_card(mid, share=False):
