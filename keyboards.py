@@ -129,8 +129,11 @@ def join(channels):
     rows.append([InlineKeyboardButton(text="✅ Tekshirish",callback_data="sub:check")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
-def movie_card(mid):
-    return ik([[("▶️ Ko‘rish",f"watch:{mid}")]])
+def movie_card(mid, share=False):
+    row=[("▶️ Ko‘rish",f"watch:{mid}")]
+    if share:
+        row.append(("🔗 Ulashish",f"share:{mid}"))
+    return ik([row])
 
 def user_back():
     return rk([["⬅️ Orqaga","🏠 Asosiy menyu"]])
