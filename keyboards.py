@@ -38,7 +38,7 @@ def movie_admin():
     return rk([
         ["➕ Kino / Serial / Drama yuklash"],
         ["✍️ Post yasash","📢 Kanal posti"],
-        ["🔎 Topish / tahrirlash"],
+        ["🔎 Topish / tahrirlash","➕ Qism qo‘shish"],
         ["📋 Kinolar ro‘yxati","🏷 Janrlar"],
         ["🎛 Ommaviy holat","🔔 Yangi kino xabari"],
         ["✉️ So‘ralgan kinolar"],
