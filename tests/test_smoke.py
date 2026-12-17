@@ -21,6 +21,11 @@ class ProjectSmokeTests(unittest.TestCase):
         self.assertIn("add_code", names)
         self.assertIn("add_media", names)
 
+    def test_user_menu_buttons_are_fsm_reset_buttons_in_admin_router(self):
+        self.assertIn("⭐ Premium", admin.ADMIN_MENU_TEXTS)
+        self.assertIn("ℹ️ Yordam", admin.ADMIN_MENU_TEXTS)
+        self.assertIn("🏠 Asosiy menyu", admin.ADMIN_MENU_TEXTS)
+
     def test_both_broadcast_modes_are_registered(self):
         names = {handler.callback.__name__ for handler in admin.router.message.handlers}
         self.assertIn("broadcast_type_text", names)
