@@ -55,7 +55,7 @@ async def gate_call(call,bot):
         return True
     await call.message.answer(
         "📢 Davom etish uchun avval majburiy manbalarga obuna bo‘ling:",
-        reply_markup=keyboards.join(await db.get_channels())
+        reply_markup=await join_markup()
     )
     await call.answer("Majburiy obuna kerak.",show_alert=True)
     return False
