@@ -127,3 +127,6 @@ def movie_card(mid):
 
 def user_back():
     return rk([["⬅️ Orqaga","🏠 Asosiy menyu"]])
+
+def movie_saved(mid):
+    return ik([[("➕ Shu kodga yana qism qo‘shish",f"part:add:{mid}")],[("✅ Yakunlash","part:done")]])
