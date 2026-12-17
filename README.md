@@ -97,3 +97,7 @@ Ushbu ishchi branchda qo‘shimcha tuzatishlar:
 - CI import/sintaksis tekshiruvi Telegram tokeni va haqiqiy PostgreSQL bilan end-to-end sinov o‘rnini bosmaydi.
 
 `main` branchga o‘zgarish kiritilmagan. Yakuniy ishchi branch: `kinobot-final-fixes`.
+
+
+## Deploy yo‘riqnomasi
+Railway va PostgreSQL orqali ishga tushirish bo‘yicha o‘zbekcha bosqichlar: [DEPLOY_UZ.md](DEPLOY_UZ.md).
