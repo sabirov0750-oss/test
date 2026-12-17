@@ -14,4 +14,4 @@ jobs:
           python-version: "3.11"
       - run: python -m pip install -r requirements.txt
       - run: python -m compileall -q .
-      - run: python -c "import bot, admin, user, db, keyboards, channels, texts, scheduler"
+      - run: python -c "from aiogram import Dispatcher; import bot, admin, user, db, keyboards, channels, texts, scheduler; dp=Dispatcher(); dp.include_router(admin.router); dp.include_router(user.router); assert keyboards.movie_card(1, True); assert db._sql(\"SELECT ?\") == \"SELECT $1\""
