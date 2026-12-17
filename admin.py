@@ -5,6 +5,7 @@ menyu tanlanganda avvalgi kiritish jarayoni bekor qilinadi.
 """
 import re
 import logging
+import asyncio
 
 from aiogram import Router, F, Bot
 from aiogram.types import Message, CallbackQuery
@@ -417,6 +418,7 @@ async def save_movie(msg: Message, state: FSMContext, price: int = 0):
                 await msg.bot.send_message(user_row["user_id"], notice)
             except Exception:
                 log.debug("Yangi kino xabari yuborilmadi: %s", user_row["user_id"])
+            await asyncio.sleep(0.05)
     await state.clear()
 
 
@@ -1375,6 +1377,7 @@ async def broadcast_send(msg: Message, state: FSMContext, bot: Bot):
             sent += 1
         except Exception:
             failed += 1
+        await asyncio.sleep(0.05)
     await msg.answer(f"📣 <b>Yuborish yakunlandi</b>\n✅ Yuborildi: {sent}\n⚠️ Yuborilmadi: {failed}")
     await state.clear()
 
