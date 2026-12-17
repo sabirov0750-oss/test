@@ -356,6 +356,30 @@ class MoviePlaybackTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.delivered_part_numbers(calls), [1, 2])
 
 
+    async def test_partial_delivery_reports_when_main_video_fails(self):
+        call = AsyncMock()
+        call.data = "watch:23"
+        call.from_user.id = 123
+        movie = {
+            "id": 23, "access_type": "free", "is_paid": False,
+            "video_file_id": "main-video",
+        }
+        delivery = AsyncMock(side_effect=[False, True])
+        parts = [{"part_no": 1, "video_file_id": "part-1"}]
+        with patch("user.gate_call", new=AsyncMock(return_value=True)), \
+             patch("user.db.movie_id", new=AsyncMock(return_value=movie)), \
+             patch("user.is_admin_user", new=AsyncMock(return_value=True)), \
+             patch("user.db.parts", new=AsyncMock(return_value=parts)), \
+             patch("user._deliver_record", new=delivery), \
+             patch("user.db.record_view", new=AsyncMock()):
+            await user.watch(call, AsyncMock())
+        warnings = [
+            item.args[0]
+            for item in call.message.answer.await_args_list
+        ]
+        self.assertTrue(any("asosiy video" in item for item in warnings))
+
+
 class MovieCodeLookupTests(unittest.IsolatedAsyncioTestCase):
     def test_normalized_movie_code_index_is_in_database_schema(self):
         self.assertIn(
