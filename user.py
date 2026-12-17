@@ -97,7 +97,8 @@ async def top(msg,bot):
     for m in rows: await card(msg,m)
 
 @router.message(F.text=="👤 Profil")
-async def profile(msg):
+async def profile(msg,bot):
+    if not await gate(msg,bot): return
     u=await db.get_user(msg.from_user.id)
     premium=u.get("tariff_until").strftime("%d.%m.%Y %H:%M") if u and u.get("tariff_until") else "Faol emas"
     vip=u.get("vip_until").strftime("%d.%m.%Y %H:%M") if u and u.get("vip_until") else "Faol emas"
@@ -107,7 +108,8 @@ async def profile(msg):
 async def help_msg(msg): await msg.answer(texts.HELP,reply_markup=keyboards.back())
 
 @router.message(F.text=="⭐ Premium")
-async def premium(msg):
+async def premium(msg,bot):
+    if not await gate(msg,bot): return
     ts=await db.tariffs()
     if not ts: await msg.answer("Hozircha tariflar mavjud emas."); return
     rows=[[(f"{t['title']} — {t['days']} kun / {t['price']:,} so‘m",f"tariff:{t['id']}")] for t in ts]
@@ -116,10 +118,15 @@ async def premium(msg):
 
 @router.callback_query(F.data=="sub:check")
 async def sub_check(call,bot):
+    u=await db.get_user(call.from_user.id)
+    if u and u.get("is_banned"):
+        await call.answer("Hisobingiz bloklangan.",show_alert=True); return
     if await check_subscription(bot,call.from_user.id):
         await call.message.answer(texts.WELCOME,reply_markup=keyboards.main_menu())
         await call.answer("✅ Obuna tasdiqlandi")
-    else: await call.answer("Hali barcha Telegram kanallarga obuna bo‘lmagansiz.",show_alert=True)
+    else:
+        await call.message.answer("📢 Hali barcha majburiy Telegram kanallarga obuna bo‘lmagansiz.",reply_markup=keyboards.join(await db.get_channels()))
+        await call.answer("Obunani tekshirib bo‘lmadi.",show_alert=True)
 
 @router.callback_query(F.data=="home")
 async def user_home(call):
@@ -131,8 +138,12 @@ async def send_source(bot,chat_id,message_id,user_id,protect=False):
 
 @router.callback_query(F.data.startswith("watch:"))
 async def watch(call,bot:Bot):
+    user=await db.get_user(call.from_user.id)
+    if user and user.get("is_banned"):
+        await call.answer("Hisobingiz bloklangan.",show_alert=True); return
     if not await check_subscription(bot,call.from_user.id):
-        await call.answer("Avval majburiy obunani bajaring.",show_alert=True); return
+        await call.message.answer("📢 Kinoni ko‘rish uchun avval majburiy manbalarga obuna bo‘ling:",reply_markup=keyboards.join(await db.get_channels()))
+        await call.answer("Majburiy obuna kerak.",show_alert=True); return
     mid=int(call.data.split(":")[1]); m=await db.movie_id(mid)
     if not m: await call.answer("Kino topilmadi",show_alert=True); return
     u=await db.get_user(call.from_user.id)
