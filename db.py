@@ -241,7 +241,7 @@ async def init_db():
     if not DATABASE_URL:
         raise RuntimeError(
             "DATABASE_URL kiritilmagan. "
-            "Railway Variables bo'limida PostgreSQL ulanishini sozlang."
+            "Bot-Hosting Environment bo'limida PostgreSQL ulanishini sozlang."
         )
 
     POOL = await asyncpg.create_pool(
