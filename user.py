@@ -428,9 +428,21 @@ async def choose_tariff(call:CallbackQuery,state:FSMContext,bot:Bot):
         return
     tariffs=await db.tariffs()
     tariff=next((item for item in tariffs if item["id"]==tariff_id),None)
+    if not tariff:
+        await call.answer("Tarif topilmadi yoki faol emas.",show_alert=True)
+        return
+    if int(tariff["price"])<=0:
+        await db.activate_tariff(
+            call.from_user.id,int(tariff["days"]),tariff.get("kind") or "premium"
+        )
+        await call.message.answer(
+            f"✅ {html.escape(str(tariff['title']))} tarifi {int(tariff['days'])} kunga bepul faollashtirildi."
+        )
+        await call.answer("Tarif faollashtirildi")
+        return
     cards=await db.cards()
-    if not tariff or not cards:
-        await call.answer("Tarif yoki karta sozlanmagan.",show_alert=True)
+    if not cards:
+        await call.answer("To‘lov kartasi sozlanmagan.",show_alert=True)
         return
     await state.clear()
     await state.set_state(UserFlow.receipt)
