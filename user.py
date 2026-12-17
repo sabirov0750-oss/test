@@ -95,8 +95,10 @@ async def card(target,m):
         await target.answer(caption,reply_markup=markup)
 
 @router.message(Command("start"))
-async def start(msg:Message,bot:Bot):
-    args=msg.text.split(maxsplit=1); ref=None; start_payload=None
+async def start(msg:Message,bot:Bot,state:FSMContext):
+    # /start har doim yangi oqimni boshlaydi: avvalgi qidiruv/xarid holati qolib ketmasin.
+    await state.clear()
+    args=(msg.text or "").split(maxsplit=1); ref=None; start_payload=None
     if len(args)>1:
         start_payload=args[1].strip()
         if start_payload.startswith("ref_"):
@@ -540,12 +542,16 @@ async def raw_code(msg:Message,bot:Bot):
 
 # ReplyKeyboard pastki menyu navigatsiyasi
 @router.message(F.text=="⬅️ Orqaga")
-async def user_back_text(msg:Message,state:FSMContext):
+async def user_back_text(msg:Message,state:FSMContext,bot:Bot):
     await state.clear()
+    if not await gate(msg,bot):
+        return
     await msg.answer("🏠 Asosiy menyu",reply_markup=keyboards.main_menu())
 
 
 @router.message(F.text=="🏠 Asosiy menyu")
-async def user_main_text(msg:Message,state:FSMContext):
+async def user_main_text(msg:Message,state:FSMContext,bot:Bot):
     await state.clear()
+    if not await gate(msg,bot):
+        return
     await msg.answer("🏠 Asosiy menyu",reply_markup=keyboards.main_menu())
