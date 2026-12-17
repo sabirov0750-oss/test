@@ -259,6 +259,23 @@ class MovieAdminManagementTests(unittest.IsolatedAsyncioTestCase):
 
 
 
+class MovieCodeLookupTests(unittest.IsolatedAsyncioTestCase):
+    async def test_movie_code_lookup_trims_and_ignores_letter_case(self):
+        movie = {"id": 17, "code": "KINO-Ab12", "title": "Test"}
+        with patch("db._one", new=AsyncMock(return_value=movie)) as query:
+            result = await db.get_movie("  kino-aB12  ")
+        self.assertEqual(result, movie)
+        sql, params = query.await_args.args
+        self.assertIn("UPPER(BTRIM(code)) = UPPER(?)", sql)
+        self.assertEqual(params, ("kino-aB12",))
+
+    async def test_empty_or_oversized_movie_codes_do_not_query_database(self):
+        with patch("db._one", new=AsyncMock()) as query:
+            self.assertIsNone(await db.get_movie("   "))
+            self.assertIsNone(await db.get_movie("X" * 65))
+        query.assert_not_awaited()
+
+
 class UserMenuNavigationTests(unittest.IsolatedAsyncioTestCase):
     @staticmethod
     def assert_back_keyboard(test_case, markup):
