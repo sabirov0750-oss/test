@@ -231,12 +231,13 @@ async def sub_check(call:CallbackQuery,bot:Bot,state:FSMContext):
         await call.answer("Hisobingiz bloklangan.",show_alert=True)
         return
     if await check_subscription(bot,call.from_user.id):
-        await call.message.answer(texts.WELCOME,reply_markup=keyboards.main_menu())
+        welcome=await db.get_setting("welcome_text",texts.WELCOME)
+        await call.message.answer(welcome,reply_markup=keyboards.main_menu())
         await call.answer("✅ Obuna tasdiqlandi")
     else:
         await call.message.answer(
             "📢 Hali barcha majburiy Telegram manbalariga obuna bo‘lmagansiz.",
-            reply_markup=keyboards.join(await db.get_channels())
+            reply_markup=await join_markup()
         )
         await call.answer("Obunani tekshirib bo‘lmadi.",show_alert=True)
 
