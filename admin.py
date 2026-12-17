@@ -143,7 +143,8 @@ async def list_movies(call):
     rows=await db.movie_list(30)
     if not rows: await call.message.answer("Kino bazasi bo‘sh.")
     for m in rows:
-        access=m.get("access_type") or ("paid" if m.get("is_paid") else "free")
+        access=m.get("access_type") or "free"
+        if access=="free" and m.get("is_paid"): access="paid"
         label={"free":"🆓 Bepul","paid":"💰 Alohida pullik","premium":"⭐ Premium","vip":"💎 VIP"}.get(access,access)
         await call.message.answer(
             f"🎬 {m.get('title') or 'Nomsiz'}\nKod: <code>{m['code']}</code> · Ko‘rish: {m['views_count']}\nKirish: {label}",
