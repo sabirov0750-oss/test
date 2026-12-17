@@ -17,6 +17,7 @@ from aiogram.dispatcher.event.bases import SkipHandler
 import db
 import keyboards
 from config import OWNER_ID, WEBAPP_URL
+from channels import check_subscription
 
 router = Router()
 log = logging.getLogger(__name__)
@@ -78,6 +79,24 @@ async def require_call(call: CallbackQuery, perm: str) -> bool:
 def admin_kb():
     return keyboards.admin_menu()
 
+
+
+async def return_public_home(target, user_id: int, bot: Bot):
+    """Oddiy foydalanuvchini asosiy menyuga qaytarishdan oldin kirish huquqini tekshiradi."""
+    user = await db.get_user(user_id)
+    if user and user.get("is_banned"):
+        await target.answer("⛔ Hisobingiz vaqtincha bloklangan.")
+        return False
+    if not await check_subscription(bot, user_id):
+        channels = await db.get_channels()
+        show_check = await db.get_setting("subscription_button_visible", "1") == "1"
+        await target.answer(
+            "📢 Asosiy menyuga qaytish uchun avval majburiy manbalarga obuna bo‘ling:",
+            reply_markup=keyboards.join(channels, show_check=show_check),
+        )
+        return False
+    await target.answer("🏠 Asosiy menyu", reply_markup=keyboards.main_menu())
+    return True
 
 def _forward_source(msg: Message):
     origin = getattr(msg, "forward_origin", None)
@@ -171,19 +190,22 @@ async def callback_back(call: CallbackQuery, state: FSMContext):
 
 
 @router.callback_query(F.data == "home")
-async def callback_home(call: CallbackQuery, state: FSMContext):
+async def callback_home(call: CallbackQuery, state: FSMContext, bot: Bot):
     await state.clear()
-    await call.message.answer("🏠 Asosiy menyu", reply_markup=keyboards.main_menu())
+    if call.from_user.id != OWNER_ID and not await db.get_admin(call.from_user.id):
+        await return_public_home(call.message, call.from_user.id, bot)
+    else:
+        await call.message.answer("🏠 Asosiy menyu", reply_markup=keyboards.main_menu())
     await call.answer()
 
 
 @router.message(F.text == "⬅️ Orqaga")
-async def admin_back_text(msg: Message, state: FSMContext):
+async def admin_back_text(msg: Message, state: FSMContext, bot: Bot):
     current = await state.get_state()
     await state.clear()
     if msg.from_user.id != OWNER_ID and not await db.get_admin(msg.from_user.id):
-        # Bu tugma foydalanuvchi botidagi ham «Orqaga» navigatsiyasi.
-        await msg.answer("🏠 Asosiy menyu", reply_markup=keyboards.main_menu())
+        # Admin router user routerdan oldin ulangan; obunani shu yerda ham tekshiramiz.
+        await return_public_home(msg, msg.from_user.id, bot)
         return
     if current and current.startswith("MovieFlow:"):
         await msg.answer("🎬 Kino boshqaruvi", reply_markup=keyboards.movie_admin())
@@ -208,8 +230,11 @@ async def root_back_text(msg: Message, state: FSMContext):
 
 
 @router.message(F.text == "🏠 Asosiy menyu")
-async def main_menu_text(msg: Message, state: FSMContext):
+async def main_menu_text(msg: Message, state: FSMContext, bot: Bot):
     await state.clear()
+    if msg.from_user.id != OWNER_ID and not await db.get_admin(msg.from_user.id):
+        await return_public_home(msg, msg.from_user.id, bot)
+        return
     await msg.answer("🏠 Asosiy menyu", reply_markup=keyboards.main_menu())
 
 
