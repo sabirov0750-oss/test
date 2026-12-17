@@ -429,10 +429,13 @@ async def channel_root_text(msg):
     await msg.answer(f"🔐 <b>Majburiy obuna kanallari</b>\n\nJami: {len(rows)} ta",reply_markup=keyboards.channel_menu())
 
 @router.message(F.text=="➕ Kanal qo‘shish")
-async def channel_add_text(msg,state):
+async def channel_add_text(msg):
     if not await allowed(msg.from_user.id,"channels"): return await msg.answer("⛔ Ruxsat yo‘q.")
-    await state.set_state(AdminInput.value); await state.update_data(action="channel_title",kind="telegram")
-    await msg.answer("Kanal/guruh tugmasi uchun nom kiriting:",reply_markup=keyboards.back())
+    await msg.answer("Qaysi turdagi obuna manbasini qo‘shamiz?",reply_markup=keyboards.ik([
+        [("📣 Telegram kanal/guruh","channel:telegram")],
+        [("🌐 Oddiy tashqi havola","channel:external")],
+        [("🤖 Telegram bot","channel:bot")]
+    ]))
 
 @router.message(F.text=="📋 Ro‘yxatni ko‘rish")
 async def channel_list_text(msg):
