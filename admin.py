@@ -76,17 +76,24 @@ async def add_title(msg,state):
 async def add_year(msg,state):
     await state.update_data(year=None if msg.text=="⏭ O‘tkazib yuborish" else (msg.text or "").strip())
     await state.set_state(MovieFlow.genre); await msg.answer("🎭 Janrni tanlang:",reply_markup=keyboards.genre())
-@router.callback_query(MovieFlow.genre,F.data.startswith("genre:"))
-async def add_genre(call,state):
-    value=call.data.split(":",1)[1]
-    if value=="custom":
-        await call.message.answer("Janr nomini yozing:"); await call.answer(); return
-    await state.update_data(genre=None if value=="skip" else value)
-    await state.set_state(MovieFlow.description); await call.message.answer("📄 Tavsif yozing yoki o‘tkazing:",reply_markup=keyboards.skip()); await call.answer()
 @router.message(MovieFlow.genre)
-async def custom_genre(msg,state):
-    await state.update_data(genre=(msg.text or "").strip())
-    await state.set_state(MovieFlow.description); await msg.answer("📄 Tavsif yozing yoki o‘tkazing:",reply_markup=keyboards.skip())
+async def add_genre(msg,state):
+    value=(msg.text or "").strip()
+    if value=="➕ Janr qo‘shish":
+        await msg.answer("Janr nomini yozing:")
+        await state.update_data(awaiting_custom_genre=True)
+        return
+    data=await state.get_data()
+    if data.get("awaiting_custom_genre"):
+        await state.update_data(genre=value,awaiting_custom_genre=False)
+    elif value=="⬅️ Orqaga":
+        await state.clear()
+        await msg.answer("🎬 Kino boshqaruvi",reply_markup=keyboards.movie_admin())
+        return
+    else:
+        await state.update_data(genre=value.removeprefix("🎭 ").strip() or None)
+    await state.set_state(MovieFlow.description)
+    await msg.answer("📄 Tavsif yozing yoki ⏭ O‘tkazib yuborish tugmasini bosing:",reply_markup=keyboards.skip())
 @router.message(MovieFlow.description)
 async def add_desc(msg,state):
     await state.update_data(description=None if msg.text=="⏭ O‘tkazib yuborish" else (msg.text or "").strip())
@@ -98,14 +105,19 @@ async def add_cover(msg,state):
         await msg.answer("Poster rasmi yoki o‘tkazib yuborish tugmasini yuboring."); return
     await state.update_data(cover=cover); await state.set_state(MovieFlow.access)
     await msg.answer("🔐 Kontent turini tanlang:",reply_markup=keyboards.paid())
-@router.callback_query(MovieFlow.access,F.data.startswith("paid:"))
-async def access_type(call,state):
-    access=call.data.split(":")[1]
+@router.message(MovieFlow.access)
+async def access_type(msg,state):
+    choices={"🔒 Tekin":"free","💎 VIP":"vip","💰 Pullik":"paid"}
+    access=choices.get((msg.text or "").strip())
+    if not access:
+        await msg.answer("Quyidagi tugmalardan birini tanlang:",reply_markup=keyboards.paid())
+        return
     await state.update_data(access=access)
-    if access=="free": await save_movie(call.message,state,0)
+    if access=="free":
+        await save_movie(msg,state,0)
     else:
-        await state.set_state(MovieFlow.price); await call.message.answer("💰 Narxni so‘mda kiriting (0 bo‘lsa tarif bilan beriladi):")
-    await call.answer()
+        await state.set_state(MovieFlow.price)
+        await msg.answer("💰 Narxni so‘mda kiriting:")
 @router.message(MovieFlow.price)
 async def add_price(msg,state):
     try: price=int((msg.text or "").replace(" ",""))
