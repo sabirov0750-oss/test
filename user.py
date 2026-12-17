@@ -71,7 +71,7 @@ async def show_advertisements(target, placement="home"):
     for ad in ads:
         title = html.escape(str(ad.get("title") or ""))
         body = html.escape(str(ad.get("body") or ""))
-        text = (f"📢 <b>{title}</b>\\n\\n" if title else "📢 <b>Reklama</b>\\n\\n") + body
+        text = (f"📢 <b>{title}</b>\n\n" if title else "📢 <b>Reklama</b>\n\n") + body
         await target.answer(text, reply_markup=keyboards.advertisement(ad))
 
 
