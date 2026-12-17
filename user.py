@@ -190,3 +190,15 @@ async def receipt(msg,state:FSMContext):
 @router.message(F.text.regexp(r"^\d+$"))
 async def raw_code(msg,bot):
     if await gate(msg,bot): await show_code(msg,msg.text.strip())
+
+
+# ReplyKeyboard pastki menyu navigatsiyasi
+@router.message(F.text=="⬅️ Orqaga")
+async def user_back_text(msg,state):
+    await state.clear()
+    await msg.answer("🏠 Asosiy menyu",reply_markup=keyboards.main_menu())
+
+@router.message(F.text=="🏠 Asosiy menyu")
+async def user_main_text(msg,state):
+    await state.clear()
+    await msg.answer("🏠 Asosiy menyu",reply_markup=keyboards.main_menu())
