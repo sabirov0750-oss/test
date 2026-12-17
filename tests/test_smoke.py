@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import AsyncMock, patch
 
 import admin
 import db
@@ -58,3 +59,35 @@ class ProjectSmokeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class PublicMenuAccessTests(unittest.IsolatedAsyncioTestCase):
+    async def test_banned_user_cannot_open_public_menu(self):
+        target = AsyncMock()
+        with patch("admin.db.get_user", new=AsyncMock(return_value={"is_banned": True})), \
+             patch("admin.check_subscription", new=AsyncMock()) as sub_check:
+            allowed = await admin.return_public_home(target, 123, object())
+        self.assertFalse(allowed)
+        target.answer.assert_awaited_once()
+        sub_check.assert_not_awaited()
+
+    async def test_unsubscribed_user_gets_join_keyboard(self):
+        target = AsyncMock()
+        with patch("admin.db.get_user", new=AsyncMock(return_value=None)), \
+             patch("admin.check_subscription", new=AsyncMock(return_value=False)), \
+             patch("admin.db.get_channels", new=AsyncMock(return_value=[])), \
+             patch("admin.db.get_setting", new=AsyncMock(return_value="1")):
+            allowed = await admin.return_public_home(target, 123, object())
+        self.assertFalse(allowed)
+        kwargs = target.answer.await_args.kwargs
+        self.assertIsNotNone(kwargs.get("reply_markup"))
+
+    async def test_subscribed_user_can_open_public_menu(self):
+        target = AsyncMock()
+        with patch("admin.db.get_user", new=AsyncMock(return_value=None)), \
+             patch("admin.check_subscription", new=AsyncMock(return_value=True)):
+            allowed = await admin.return_public_home(target, 123, object())
+        self.assertTrue(allowed)
+        self.assertEqual(target.answer.await_args.args[0], "🏠 Asosiy menyu")
+        self.assertIsNotNone(target.answer.await_args.kwargs.get("reply_markup"))
