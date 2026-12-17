@@ -38,6 +38,13 @@ class ProjectSmokeTests(unittest.TestCase):
         }
         self.assertIn("📌 Bitta kino", texts)
 
+    def test_advertisement_flow_helpers_exist(self):
+        self.assertTrue(callable(db.create_advertisement))
+        self.assertTrue(callable(db.active_advertisements))
+        self.assertTrue(callable(keyboards.advertisement))
+        names = {handler.callback.__name__ for handler in admin.router.message.handlers}
+        self.assertIn("ads_text", names)
+
 
 if __name__ == "__main__":
     unittest.main()
