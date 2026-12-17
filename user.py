@@ -142,6 +142,11 @@ async def code_input(msg:Message,state:FSMContext,bot:Bot):
     await state.clear()
 
 
+@router.message(UserFlow.code)
+async def code_input_invalid_type(msg:Message):
+    await msg.answer("❗ Kino kodini oddiy matn yoki raqam ko‘rinishida yuboring.")
+
+
 @router.message(F.text=="🔍 Kino qidirish")
 async def ask_search(msg:Message,state:FSMContext,bot:Bot):
     await state.clear()
@@ -167,6 +172,12 @@ async def search(msg:Message,state:FSMContext,bot:Bot):
         for movie in found:
             await card(msg,movie)
     await state.clear()
+
+
+@router.message(UserFlow.search)
+async def search_invalid_type(msg:Message):
+    await msg.answer("❗ Kino nomini matn ko‘rinishida yuboring.")
+
 
 @router.message(F.text=="🆕 Yangi kinolar")
 async def newest(msg:Message,state:FSMContext,bot:Bot):
@@ -303,6 +314,8 @@ async def _deliver_record(bot:Bot,user_id:int,record:dict,protect:bool,part_no=N
 
 @router.callback_query(F.data.startswith("share:"))
 async def share_movie(call:CallbackQuery,bot:Bot):
+    if not await gate_call(call,bot):
+        return
     if await db.get_setting("share_enabled","0")!="1":
         await call.answer("Ulashish funksiyasi o‘chirilgan.",show_alert=True)
         return
@@ -532,6 +545,11 @@ async def receipt(msg:Message,state:FSMContext,bot:Bot):
 @router.message(UserFlow.receipt,F.text & ~F.text.in_(USER_MENU_TEXTS))
 async def receipt_text(msg:Message):
     await msg.answer("📸 To‘lovni tasdiqlash uchun chek rasmini yuboring yoki «⬅️ Orqaga» tugmasini bosing.")
+
+
+@router.message(UserFlow.receipt)
+async def receipt_invalid_type(msg:Message):
+    await msg.answer("📸 Chekni rasm (Photo) ko‘rinishida yuboring. Hujjat yoki boshqa fayl qabul qilinmaydi.")
 
 
 @router.message(F.text.regexp(r"^\d+$"),StateFilter(None))
