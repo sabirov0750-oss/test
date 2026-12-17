@@ -842,6 +842,65 @@ async def get_payment(pid):
     )
 
 
+async def approve_payment(pid, admin):
+    """To‘lovni va unga beriladigan huquqni bitta DB tranzaksiyasida tasdiqlaydi."""
+    async with _pool().acquire() as conn:
+        async with conn.transaction():
+            row = await conn.fetchrow(
+                "SELECT * FROM payments WHERE id=$1 AND status='pending' FOR UPDATE",
+                pid,
+            )
+            if not row:
+                return None
+            payment_row = dict(row)
+            tariff_info = None
+
+            if payment_row.get("tariff_id"):
+                tariff = await conn.fetchrow(
+                    "SELECT title,days,kind FROM tariffs WHERE id=$1",
+                    payment_row["tariff_id"],
+                )
+                if not tariff:
+                    raise RuntimeError("To‘lovga bog‘langan tarif topilmadi.")
+                tariff_info = dict(tariff)
+                column = "vip_until" if tariff_info.get("kind") == "vip" else "tariff_until"
+                await conn.execute(
+                    f"""
+                    UPDATE users
+                    SET {column}=GREATEST(COALESCE({column},NOW()),NOW())
+                        + ($1 * INTERVAL '1 day')
+                    WHERE user_id=$2
+                    """,
+                    int(tariff_info["days"]),
+                    payment_row["user_id"],
+                )
+            elif payment_row.get("movie_id"):
+                await conn.execute(
+                    """
+                    INSERT INTO movie_purchases(user_id,movie_id,payment_id)
+                    VALUES($1,$2,$3)
+                    ON CONFLICT(user_id,movie_id) DO NOTHING
+                    """,
+                    payment_row["user_id"],
+                    payment_row["movie_id"],
+                    pid,
+                )
+            else:
+                raise RuntimeError("To‘lovda tarif yoki kino ID mavjud emas.")
+
+            await conn.execute(
+                """
+                UPDATE payments
+                SET status='approved', reviewed_by=$1, reviewed_at=NOW()
+                WHERE id=$2
+                """,
+                admin,
+                pid,
+            )
+            payment_row["tariff_info"] = tariff_info
+            return payment_row
+
+
 async def review_payment(pid, admin, status, reason=""):
     if status not in ("approved", "rejected"):
         raise ValueError("To'lov holati noto'g'ri.")
