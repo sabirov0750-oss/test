@@ -115,7 +115,7 @@ ADMIN_MENU_TEXTS = {
     "👋 Start xabari", "📝 Bot matnlari", "🏷 Tugma nomlari", "⌨️ Pastki menyu",
     "🗂 Kino katalogi (Web ilova)", "↗️ Ulashishga ruxsat", "🔗 Referal",
     "👮 Adminlar", "✨ Qo‘shimcha funksiyalar", "🌐 Web Panel",
-    "◀️ Orqaga", "⬅️ Orqaga", "🏠 Asosiy menyu", "⬅️ Admin panel",
+    "◀️ Orqaga", "🏠 Asosiy menyu", "⬅️ Admin panel",
     "➕ Kino / Serial / Drama yuklash", "📋 Kinolar ro‘yxati",
     "🔎 Topish / tahrirlash", "➕ Qism qo‘shish", "🗑 Kino o‘chirish",
     "➕ Kanal qo‘shish", "📋 Ro‘yxatni ko‘rish", "🗑 Kanalni o‘chirish",
@@ -174,6 +174,19 @@ async def callback_home(call: CallbackQuery, state: FSMContext):
     await state.clear()
     await call.message.answer("🏠 Asosiy menyu", reply_markup=keyboards.main_menu())
     await call.answer()
+
+
+@router.message(F.text == "⬅️ Orqaga")
+async def admin_back_text(msg: Message, state: FSMContext):
+    current = await state.get_state()
+    await state.clear()
+    if msg.from_user.id != OWNER_ID and not await db.get_admin(msg.from_user.id):
+        await msg.answer("⛔ Admin ruxsati yo‘q.")
+        return
+    if current and current.startswith("MovieFlow:"):
+        await msg.answer("🎬 Kino boshqaruvi", reply_markup=keyboards.movie_admin())
+    else:
+        await msg.answer("🛠 Admin panel", reply_markup=admin_kb())
 
 
 @router.message(F.text == "⬅️ Admin panel")
