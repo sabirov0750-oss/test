@@ -112,7 +112,7 @@ async def premium(msg,bot):
     if not await gate(msg,bot): return
     ts=await db.tariffs()
     if not ts: await msg.answer("Hozircha tariflar mavjud emas."); return
-    rows=[[(f"{t['title']} — {t['days']} kun / {t['price']:,} so‘m",f"tariff:{t['id']}")] for t in ts]
+    rows=[[(f"{'💎 VIP' if t.get('kind')=='vip' else '⭐ Premium'} · {t['title']} — {t['days']} kun / {t['price']:,} so‘m",f"tariff:{t['id']}")] for t in ts]
     rows.append([("🏠 Asosiy menyu","home")])
     await msg.answer("⭐ Premium yoki VIP tarifini tanlang:",reply_markup=keyboards.ik(rows))
 
