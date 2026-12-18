@@ -33,11 +33,13 @@ async def expire_and_remind(bot):
 
 async def run_scheduled_posts(bot):
     for p in await db.due_posts():
-        await db.post_done(p["id"])
         try:
             await bot.copy_message(p["chat_id"], p["from_chat"], p["message_id"])
         except Exception:
+            # Xatoda post "done" bo'lmaydi: keyingi siklda qayta uriniladi.
             log.exception("Rejalashtirilgan post yuborilmadi: %s", p["id"])
+        else:
+            await db.post_done(p["id"])
 
 
 async def background_jobs(bot):

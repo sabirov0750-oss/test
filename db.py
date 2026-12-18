@@ -143,14 +143,112 @@ async def init_db():
 
 
 def _sql(query):
-    i = 0
+    """Replace ? placeholders without changing quoted strings or SQL comments."""
     out = []
-    for ch in query:
-        if ch == "?":
+    i = 0
+    number = 0
+    length = len(query)
+    state = "normal"
+    block_depth = 0
+    dollar_tag = None
+
+    while i < length:
+        ch = query[i]
+        nxt = query[i + 1] if i + 1 < length else ""
+
+        if state == "normal":
+            if ch == "-" and nxt == "-":
+                out.extend((ch, nxt))
+                i += 2
+                state = "line_comment"
+                continue
+            if ch == "/" and nxt == "*":
+                out.extend((ch, nxt))
+                i += 2
+                state = "block_comment"
+                block_depth = 1
+                continue
+            if ch == "'":
+                out.append(ch)
+                i += 1
+                state = "single_quote"
+                continue
+            if ch == '"':
+                out.append(ch)
+                i += 1
+                state = "double_quote"
+                continue
+            if ch == "$":
+                match = re.match(r"\$[A-Za-z_][A-Za-z_0-9]*\$|\$\$", query[i:])
+                if match:
+                    dollar_tag = match.group(0)
+                    out.append(dollar_tag)
+                    i += len(dollar_tag)
+                    state = "dollar_quote"
+                    continue
+            if ch == "?":
+                number += 1
+                out.append(f"${number}")
+            else:
+                out.append(ch)
             i += 1
-            out.append(f"${i}")
-        else:
+            continue
+
+        if state == "single_quote":
             out.append(ch)
+            i += 1
+            if ch == "'":
+                if i < length and query[i] == "'":
+                    out.append(query[i])
+                    i += 1
+                else:
+                    state = "normal"
+            continue
+
+        if state == "double_quote":
+            out.append(ch)
+            i += 1
+            if ch == '"':
+                if i < length and query[i] == '"':
+                    out.append(query[i])
+                    i += 1
+                else:
+                    state = "normal"
+            continue
+
+        if state == "line_comment":
+            out.append(ch)
+            i += 1
+            if ch == "\n":
+                state = "normal"
+            continue
+
+        if state == "block_comment":
+            if ch == "/" and nxt == "*":
+                out.extend((ch, nxt))
+                i += 2
+                block_depth += 1
+            elif ch == "*" and nxt == "/":
+                out.extend((ch, nxt))
+                i += 2
+                block_depth -= 1
+                if block_depth == 0:
+                    state = "normal"
+            else:
+                out.append(ch)
+                i += 1
+            continue
+
+        if state == "dollar_quote":
+            if query.startswith(dollar_tag, i):
+                out.append(dollar_tag)
+                i += len(dollar_tag)
+                state = "normal"
+                dollar_tag = None
+            else:
+                out.append(ch)
+                i += 1
+
     return "".join(out)
 
 
