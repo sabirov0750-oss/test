@@ -42,6 +42,18 @@ class PostgresStorage(BaseStorage):
             raise TypeError("FSM data dict bo‘lishi kerak")
         encoded = json.dumps(data, ensure_ascii=False)
         async with db.POOL.acquire() as conn:
+            if not data:
+                # FSMContext.clear() avval state=None, keyin data={} qiladi.
+                # Bo‘sh va faol bo‘lmagan yozuvlarni DB da yig‘ib qo‘ymaymiz.
+                await conn.execute(
+                    "DELETE FROM fsm_storage WHERE storage_key=$1 AND state IS NULL",
+                    _key(key),
+                )
+                await conn.execute(
+                    "UPDATE fsm_storage SET data='{}'::jsonb,updated_at=NOW() WHERE storage_key=$1",
+                    _key(key),
+                )
+                return
             await conn.execute(
                 """INSERT INTO fsm_storage(storage_key,state,data)
                    VALUES($1,NULL,$2::jsonb)
