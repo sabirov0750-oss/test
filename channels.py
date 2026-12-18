@@ -5,6 +5,17 @@ import db
 log = logging.getLogger(__name__)
 
 
+async def bot_is_admin(bot, chat_id) -> bool:
+    """Bot majburiy obuna manbasida admin/creator ekanini tekshiradi."""
+    try:
+        me = await bot.me()
+        member = await bot.get_chat_member(chat_id, me.id)
+        return member.status in ("administrator", "creator")
+    except Exception:
+        log.warning("Bot kanal/guruh adminligini tekshira olmadi: chat=%s", chat_id, exc_info=True)
+        return False
+
+
 async def check_subscription(bot, uid: int) -> bool:
     if await db.get_setting("fake_subscription", "0") == "1":
         return True
