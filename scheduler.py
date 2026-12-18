@@ -1,6 +1,7 @@
 """Fon vazifalari: muddat tugashi/eslatma va rejalashtirilgan kanal postlari."""
 import asyncio, logging
 import db
+from config import OWNER_ID
 from utils import fmt_dt
 
 log = logging.getLogger(__name__)
