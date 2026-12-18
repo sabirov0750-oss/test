@@ -24,6 +24,14 @@ class WebSecurityTests(unittest.IsolatedAsyncioTestCase):
             response = await web.api_movies(request)
         self.assertEqual(response.status, 401)
 
+    async def test_banned_user_cannot_use_web_catalog(self):
+        request = Request({"bot": SimpleNamespace()})
+        with patch.object(web, "verify_init", return_value=123), \
+             patch.object(db, "get_user", new=AsyncMock(return_value={"is_banned": True})):
+            response = await web.api_movies(request)
+        self.assertEqual(response.status, 403)
+        self.assertIn(b"banned", response.body)
+
     async def test_web_panel_requires_both_permissions(self):
         with patch.object(db, "get_admin", new=AsyncMock(return_value={"permissions": "stats"})):
             self.assertFalse(await db.web_panel_allowed(123))
