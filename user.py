@@ -247,7 +247,14 @@ async def premium(msg, bot: Bot):
 
 
 @router.callback_query(F.data == "tariffs")
-async def tariffs_cb(call):
+async def tariffs_cb(call, bot: Bot):
+    u = await db.get_user(call.from_user.id)
+    if u and u.get("is_banned"):
+        await call.answer("Hisobingiz bloklangan.", show_alert=True); return
+    if not await db.is_admin(call.from_user.id) and not await check_subscription(bot, call.from_user.id):
+        await call.message.answer("📢 Tariflarni ko‘rish uchun avval majburiy manbalarga obuna bo‘ling:",
+                                  reply_markup=await keyboards.join())
+        await call.answer("Majburiy obuna kerak.", show_alert=True); return
     await send_tariffs(call.message); await call.answer()
 
 
@@ -268,15 +275,17 @@ async def profile(msg, bot: Bot):
 
 
 @router.message(Btn("request"))
-async def ask_request(msg, state: FSMContext):
+async def ask_request(msg, state: FSMContext, bot: Bot):
+    if not await gate(msg, bot): return
     await state.set_state(UserFlow.request)
     await msg.answer("✉️ Qaysi kinoni qo‘shishimizni xohlaysiz? Nomini yozing:", reply_markup=keyboards.back())
 
 
 @router.message(UserFlow.request)
-async def save_request(msg, state: FSMContext):
+async def save_request(msg, state: FSMContext, bot: Bot):
     if msg.text == "🏠 Asosiy menyu":
         await state.clear(); await msg.answer("🏠 Asosiy menyu", reply_markup=await keyboards.user_menu()); return
+    if not await gate(msg, bot): return
     txt = (msg.text or "").strip()
     if not txt:
         await msg.answer("Kino nomini matn bilan yozing."); return
@@ -300,7 +309,13 @@ async def sub_check(call, bot: Bot):
 
 
 @router.callback_query(F.data == "home")
-async def user_home(call):
+async def user_home(call, bot: Bot):
+    u = await db.get_user(call.from_user.id)
+    if u and u.get("is_banned"):
+        await call.answer("Hisobingiz bloklangan.", show_alert=True); return
+    if not await db.is_admin(call.from_user.id) and not await check_subscription(bot, call.from_user.id):
+        await call.message.answer("📢 Avval majburiy manbalarga obuna bo‘ling:", reply_markup=await keyboards.join())
+        await call.answer("Majburiy obuna kerak.", show_alert=True); return
     await call.message.answer("🏠 Asosiy menyu", reply_markup=await keyboards.user_menu()); await call.answer()
 
 
@@ -421,6 +436,7 @@ async def choose_tariff(call, state: FSMContext, bot: Bot):
 
 @router.message(UserFlow.receipt, F.photo)
 async def receipt(msg, state: FSMContext, bot: Bot):
+    if not await gate(msg, bot): return
     d = await state.get_data()
     row = await db.payment(msg.from_user.id, d.get("tariff_id"), d.get("movie_id"), d["amount"], msg.photo[-1].file_id, d.get("variant_id"))
     pid = row["id"]
