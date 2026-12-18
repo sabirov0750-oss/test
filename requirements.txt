@@ -1,4 +1,4 @@
-aiogram==3.13.1
-asyncpg==0.30.0
-python-dotenv==1.0.1
+aiogram>=3.22,<4
+asyncpg>=0.31
+python-dotenv>=1.0.1
 tzdata
