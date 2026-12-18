@@ -376,6 +376,9 @@ async def admin_add(msg, state: FSMContext):
 # ───────── web panel ─────────
 @router.message(F.text == "🌐 Web Panel", IsAdmin())
 async def web_panel(msg):
+    if not await db.web_panel_allowed(msg.from_user.id):
+        await msg.answer("⛔ Web Panel uchun Statistika va To‘lovlar ruxsati kerak.")
+        return
     if not WEBAPP_URL.startswith("https://"):
         await msg.answer("🌐 Web Panel uchun hostingda WEBAPP_URL (https manzil) va PORT sozlang."); return
     token = await db.create_session(msg.from_user.id, 2)

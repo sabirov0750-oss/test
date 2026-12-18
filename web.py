@@ -75,10 +75,12 @@ async def index(request):
 
 async def api_movies(request):
     bot = request.app["bot"]
+    # Telegram initData har doim tekshiriladi. web_sub faqat obuna shartini
+    # boshqaradi; uni o‘chirish katalogni hammaga ochib yubormasligi kerak.
+    uid = verify_init(request.headers.get("X-Init-Data", ""))
+    if not uid:
+        return web.json_response({"error": "auth"}, status=401)
     if await db.get_setting("web_sub", "1") == "1":
-        uid = verify_init(request.headers.get("X-Init-Data", ""))
-        if not uid:
-            return web.json_response({"error": "auth"}, status=401)
         if not await db.is_admin(uid) and not await check_subscription(bot, uid):
             return web.json_response({"error": "subscribe"}, status=403)
     q = request.query.get("q", "").strip()[:60]

@@ -113,8 +113,12 @@ CREATE TABLE IF NOT EXISTS join_requests (
 );
 CREATE TABLE IF NOT EXISTS scheduled_posts (
  id BIGSERIAL PRIMARY KEY, chat_id TEXT NOT NULL, from_chat BIGINT NOT NULL, message_id BIGINT NOT NULL,
- run_at TIMESTAMPTZ NOT NULL, done BOOLEAN NOT NULL DEFAULT FALSE
+ run_at TIMESTAMPTZ NOT NULL, done BOOLEAN NOT NULL DEFAULT FALSE,
+ attempts INTEGER NOT NULL DEFAULT 0, next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), last_error TEXT
 );
+ALTER TABLE scheduled_posts ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE scheduled_posts ADD COLUMN IF NOT EXISTS next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE scheduled_posts ADD COLUMN IF NOT EXISTS last_error TEXT;
 CREATE INDEX IF NOT EXISTS idx_movies_code ON movies(code);
 CREATE INDEX IF NOT EXISTS idx_movies_title ON movies(title);
 CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status);
@@ -622,6 +626,15 @@ async def is_admin(uid):
     return uid == OWNER_ID or bool(await get_admin(uid))
 
 
+async def web_panel_allowed(uid):
+    """Web Panel daromad/to‘lov va statistika ma’lumotlarini ko‘rsatadi."""
+    if uid == OWNER_ID:
+        return True
+    admin = await get_admin(uid)
+    permissions = (admin.get("permissions") or "").split(",") if admin else []
+    return "stats" in permissions and "payments" in permissions
+
+
 # ───────── reklama, so‘rovlar, rejalashtirilgan postlar ─────────
 async def add_ad(body, button_text, button_url, placement):
     await _run("INSERT INTO advertisements(body,button_text,button_url,placement) VALUES(?,?,?,?)", (body, button_text, button_url, placement))
@@ -649,8 +662,22 @@ async def schedule_post(chat_id, from_chat, message_id, minutes):
                (str(chat_id), from_chat, message_id, minutes))
 
 
-async def due_posts(): return await _all("SELECT * FROM scheduled_posts WHERE done=FALSE AND run_at<=NOW() ORDER BY id LIMIT 20")
-async def post_done(pid): await _run("UPDATE scheduled_posts SET done=TRUE WHERE id=?", (pid,))
+async def due_posts():
+    # Muvaffaqiyatsiz eski postlar backoff vaqtida navbatni band qilmaydi.
+    return await _all("""SELECT * FROM scheduled_posts
+        WHERE done=FALSE AND run_at<=NOW() AND next_attempt_at<=NOW() AND attempts<8
+        ORDER BY run_at,id LIMIT 20""")
+
+
+async def post_done(pid):
+    await _run("UPDATE scheduled_posts SET done=TRUE,last_error=NULL WHERE id=?", (pid,))
+
+
+async def post_failed(pid, error):
+    # 1, 2, 4, 8... daqiqalik kutish; 8 urinishdan keyin navbatdan chiqariladi.
+    await _run("""UPDATE scheduled_posts SET attempts=attempts+1,
+        next_attempt_at=NOW()+make_interval(mins=>LEAST(60,POWER(2,attempts)::int)),
+        last_error=? WHERE id=? AND done=FALSE""", (str(error)[:500], pid))
 
 
 # ───────── web sessiyalar ─────────
@@ -666,7 +693,7 @@ async def verify_session(token):
         return None
     h = hashlib.sha256(token.encode()).hexdigest()
     r = await _one("SELECT user_id FROM web_sessions WHERE token_hash=? AND revoked_at IS NULL AND expires_at>NOW()", (h,))
-    if r and await is_admin(r["user_id"]):
+    if r and await web_panel_allowed(r["user_id"]):
         return r["user_id"]
     return None
 

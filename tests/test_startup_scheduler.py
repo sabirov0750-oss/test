@@ -22,9 +22,12 @@ class ScheduledPostTests(unittest.IsolatedAsyncioTestCase):
         bot = AsyncMock()
         bot.copy_message.side_effect = RuntimeError("temporary Telegram error")
         with patch("scheduler.db.due_posts", new=AsyncMock(return_value=[post])), \
-             patch("scheduler.db.post_done", new=AsyncMock()) as mark_done:
+             patch("scheduler.db.post_done", new=AsyncMock()) as mark_done, \
+             patch("scheduler.db.post_failed", new=AsyncMock()) as mark_failed:
             await scheduler.run_scheduled_posts(bot)
         mark_done.assert_not_awaited()
+        mark_failed.assert_awaited_once()
+        self.assertEqual(mark_failed.await_args.args[0], 5)
 
     async def test_successful_delivery_is_marked_done(self):
         post = {"id": 6, "chat_id": "@target", "from_chat": -1001, "message_id": 78}
