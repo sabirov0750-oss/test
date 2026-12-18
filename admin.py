@@ -171,12 +171,20 @@ async def add_genre(msg, state: FSMContext):
         await state.update_data(awaiting_custom_genre=True)
         await msg.answer("Janr nomini yozing:"); return
     if d.get("awaiting_custom_genre"):
+        if not value or len(value) > 30 or "|" in value:
+            await msg.answer("Janr nomi 1–30 belgidan iborat bo‘lsin va «|» belgisini ishlatmang.")
+            return
         names = await db.genres()
-        if value and value not in names:
+        if value not in names:
             await db.set_genres(names + [value])
         await state.update_data(genre=value, awaiting_custom_genre=False)
     else:
-        await state.update_data(genre=value.removeprefix("🎭 ").strip() or None)
+        selected = value.removeprefix("🎭 ").strip()
+        if selected not in await db.genres():
+            await msg.answer("Janrni pastdagi tugmalardan tanlang yoki «➕ Janr qo‘shish» tugmasini bosing.",
+                             reply_markup=keyboards.genre(await db.genres()))
+            return
+        await state.update_data(genre=selected)
     await state.set_state(MovieFlow.description)
     await msg.answer("📄 Tavsif yozing yoki ⏭ O‘tkazib yuborish tugmasini bosing:", reply_markup=keyboards.skip())
 
