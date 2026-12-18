@@ -12,21 +12,28 @@ class FakeTransaction:
 
 
 class FakeConnection:
+    def __init__(self):
+        self.queries = []
+
     def transaction(self):
         return FakeTransaction()
 
     async def fetchrow(self, query, *args):
+        self.queries.append((query, args))
         if "SELECT title,days,kind FROM tariffs" in query:
             return {"title": "Premium 30", "days": 30, "kind": "premium"}
         return {"id": 42}
 
 
 class FakePool:
+    def __init__(self):
+        self.connection = FakeConnection()
+
     def acquire(self):
         return self
 
     async def __aenter__(self):
-        return FakeConnection()
+        return self.connection
 
     async def __aexit__(self, *args):
         return False
@@ -37,6 +44,16 @@ class PaymentSnapshotTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(db, "POOL", FakePool()):
             row = await db.payment(123, 7, None, 9000, "receipt-file")
         self.assertEqual(row["id"], 42)
+
+    async def test_payment_uses_terms_captured_when_tariff_was_selected(self):
+        pool = FakePool()
+        snapshot = {"title": "Old Premium", "days": 30, "kind": "premium"}
+        with patch.object(db, "POOL", pool):
+            row = await db.payment(123, 7, None, 9000, "receipt-file", tariff_snapshot=snapshot)
+        self.assertEqual(row["id"], 42)
+        self.assertFalse(any("SELECT title,days,kind FROM tariffs" in q for q, _ in pool.connection.queries))
+        insert = next(args for q, args in pool.connection.queries if "INSERT INTO payments" in q)
+        self.assertEqual(insert[-3:], ("Old Premium", 30, "premium"))
 
 
 if __name__ == "__main__":
