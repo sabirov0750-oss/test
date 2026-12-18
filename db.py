@@ -153,6 +153,8 @@ async def init_db():
     POOL = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=10, command_timeout=60)
     async with POOL.acquire() as conn:
         await conn.execute(SCHEMA)
+        # 30 kundan ortiq yangilanmagan, tugallanmay qolgan FSM jarayonlarini tozalash.
+        await conn.execute("DELETE FROM fsm_storage WHERE updated_at < NOW()-INTERVAL '30 days'")
         await conn.execute("INSERT INTO settings(key,value) VALUES('fake_subscription','0') ON CONFLICT(key) DO NOTHING")
         # Eski kartalarni bir marta yangi to‘lov tizimlari jadvaliga ko‘chirish
         await conn.execute("""INSERT INTO payment_systems(name,number)
