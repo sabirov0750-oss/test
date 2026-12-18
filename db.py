@@ -74,6 +74,11 @@ CREATE TABLE IF NOT EXISTS payments (
  reviewed_at TIMESTAMPTZ
 );
 ALTER TABLE payments ADD COLUMN IF NOT EXISTS variant_id BIGINT REFERENCES movie_variants(id) ON DELETE SET NULL;
+-- Xarid vaqtida tarif shartlarini saqlash: keyinchalik tarif tahrirlansa ham
+-- avval yuborilgan chek eski muddat va tur bo‘yicha tasdiqlanadi.
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS tariff_title TEXT;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS tariff_days INTEGER;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS tariff_kind TEXT;
 ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_movie_id_fkey;
 ALTER TABLE payments ADD CONSTRAINT payments_movie_id_fkey FOREIGN KEY (movie_id) REFERENCES movies(id) ON DELETE SET NULL;
 CREATE TABLE IF NOT EXISTS movie_purchases (
@@ -506,8 +511,25 @@ async def update_tariff(tid, **fields):
 
 
 async def payment(uid, tariff_id, movie_id_, amount, receipt, variant_id=None):
-    return await _one("INSERT INTO payments(user_id,tariff_id,movie_id,amount,receipt_file_id,variant_id) VALUES($1,$2,$3,$4,$5,$6) RETURNING id",
-                      (uid, tariff_id, movie_id_, amount, receipt, variant_id))
+    """To‘lov yaratilgan paytdagi tarif shartlarini chek bilan birga saqlaydi."""
+    async with POOL.acquire() as c:
+        async with c.transaction():
+            tariff = None
+            if tariff_id:
+                tariff = await c.fetchrow(
+                    "SELECT title,days,kind FROM tariffs WHERE id=$1 FOR SHARE", tariff_id
+                )
+                if not tariff:
+                    raise ValueError("Tanlangan tarif topilmadi yoki o‘chirilgan.")
+            row = await c.fetchrow("""INSERT INTO payments(
+                user_id,tariff_id,movie_id,amount,receipt_file_id,variant_id,
+                tariff_title,tariff_days,tariff_kind
+            ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id""",
+                uid, tariff_id, movie_id_, amount, receipt, variant_id,
+                tariff["title"] if tariff else None,
+                tariff["days"] if tariff else None,
+                tariff["kind"] if tariff else None)
+            return row["id"]
 
 
 async def pending_payments(): return await _all("SELECT * FROM payments WHERE status='pending' ORDER BY id")
@@ -534,11 +556,17 @@ async def approve_payment(pid, admin):
                 return None
             await c.execute("UPDATE payments SET status='approved',reviewed_by=$1,reviewed_at=NOW() WHERE id=$2", admin, pid)
             if r["tariff_id"]:
-                t = await c.fetchrow("SELECT days,kind FROM tariffs WHERE id=$1", r["tariff_id"])
-                if t:
-                    col = "vip_until" if t["kind"] == "vip" else "tariff_until"
+                # Yangi to‘lovlarda snapshot ishlatiladi. Eski pending cheklar
+                # uchun esa moslik saqlanib, eski tarif yozuvidan foydalaniladi.
+                if r.get("tariff_days") is not None:
+                    days, kind = r["tariff_days"], r.get("tariff_kind") or "premium"
+                else:
+                    t = await c.fetchrow("SELECT days,kind FROM tariffs WHERE id=$1", r["tariff_id"])
+                    days, kind = (t["days"], t["kind"]) if t else (None, None)
+                if days:
+                    col = "vip_until" if kind == "vip" else "tariff_until"
                     await c.execute(f"UPDATE users SET {col}=GREATEST(COALESCE({col},NOW()),NOW())+make_interval(days=>$1::int) WHERE user_id=$2",
-                                    t["days"], r["user_id"])
+                                    days, r["user_id"])
             elif r["variant_id"]:
                 await c.execute("INSERT INTO variant_purchases(user_id,variant_id,payment_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
                                 r["user_id"], r["variant_id"], pid)
