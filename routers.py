@@ -19,6 +19,7 @@ import db
 import keyboards
 import texts
 from config import OWNER_ID
+from utils import allowed
 
 log = logging.getLogger(__name__)
 
@@ -34,23 +35,56 @@ def admin_root_texts() -> set:
     return out - _NAV
 
 
-class MenuResetMiddleware(BaseMiddleware):
-    """Asosiy menyu tugmasi bosilsa, yarim qolgan suhbat (FSM) holati tozalanadi.
+ADMIN_STATE_PERMISSIONS = {
+    "MovieFlow": "movies", "VariantFlow": "movies", "EditMovie": "movies",
+    "ChannelFlow": "channels", "UserSearch": "users", "AdFlow": "settings",
+    "TextEdit": "settings", "BtnEdit": "settings", "RefEdit": "settings",
+    "PostFlow": "broadcast", "GenreFlow": "movies",
+    "PaySys": "settings", "TNew": "settings", "TEdit": "settings",
+    "Grant": "settings", "PremChat": "settings",
+}
 
-    Aks holda tugma matni kiritilayotgan qiymat sifatida yutib yuborilardi
-    (masalan, kino yuklash paytida 📊 Statistika bosilsa, bot yana video so‘rardi).
-    """
+
+def required_admin_permission(state_name, state_data=None):
+    """Admin FSM holati uchun har safar tekshiriladigan ruxsatni aniqlaydi."""
+    if not state_name:
+        return None
+    group, _, step = state_name.partition(":")
+    if group == "AdminAdd":
+        return "owner"
+    if group == "AdminInput":
+        return "payments" if (state_data or {}).get("action") == "reject_payment" else "movies"
+    if group == "PostFlow" and step == "content":
+        return "broadcast"
+    return ADMIN_STATE_PERMISSIONS.get(group)
+
+
+class MenuResetMiddleware(BaseMiddleware):
+    """Admin FSM davomida ham ruxsatni qayta tekshiradi va menyu tanlanganda holatni tozalaydi."""
 
     async def __call__(self, handler, event, data):
         state = data.get("state")
         text = (event.text or "") if isinstance(event, Message) else ""
-        if text and state is not None and event.from_user and await state.get_state():
-            menu = {(await texts.label(k)) for k in texts.BTN_ORDER}
-            if await db.is_admin(event.from_user.id):
-                menu |= admin_root_texts()
-            if text in menu:
-                await state.clear()
-                data["raw_state"] = None   # filtrlar eski holatni ko‘rmasligi uchun
+        if state is not None and event.from_user:
+            current = await state.get_state()
+            if current:
+                perm = required_admin_permission(current, await state.get_data())
+                if perm:
+                    uid = event.from_user.id
+                    permitted = uid == OWNER_ID if perm == "owner" else await allowed(uid, perm)
+                    if not permitted:
+                        await state.clear()
+                        data["raw_state"] = None
+                        if isinstance(event, Message):
+                            await event.answer("⛔ Bu amal uchun admin ruxsatingiz yo‘q. Suhbat bekor qilindi.")
+                        return None
+                if text:
+                    menu = {(await texts.label(k)) for k in texts.BTN_ORDER}
+                    if await db.is_admin(event.from_user.id):
+                        menu |= admin_root_texts()
+                    if text in menu:
+                        await state.clear()
+                        data["raw_state"] = None   # filtrlar eski holatni ko‘rmasligi uchun
         return await handler(event, data)
 
 
