@@ -519,17 +519,26 @@ async def update_tariff(tid, **fields):
     await _run(f"UPDATE tariffs SET {sets} WHERE id=?", (*[fields[c] for c in cols], tid))
 
 
-async def payment(uid, tariff_id, movie_id_, amount, receipt, variant_id=None):
+async def payment(uid, tariff_id, movie_id_, amount, receipt, variant_id=None, tariff_snapshot=None):
     """To‘lov yaratilgan paytdagi tarif shartlarini chek bilan birga saqlaydi."""
     async with POOL.acquire() as c:
         async with c.transaction():
             tariff = None
             if tariff_id:
-                tariff = await c.fetchrow(
-                    "SELECT title,days,kind FROM tariffs WHERE id=$1 FOR SHARE", tariff_id
-                )
-                if not tariff:
-                    raise ValueError("Tanlangan tarif topilmadi yoki o‘chirilgan.")
+                if tariff_snapshot:
+                    # Foydalanuvchi tarifni tanlagan paytdagi shartlar FSM'dan olinadi.
+                    tariff = {
+                        "title": tariff_snapshot["title"],
+                        "days": int(tariff_snapshot["days"]),
+                        "kind": tariff_snapshot["kind"],
+                    }
+                else:
+                    # Eski chaqiruvlar uchun moslik.
+                    tariff = await c.fetchrow(
+                        "SELECT title,days,kind FROM tariffs WHERE id=$1 FOR SHARE", tariff_id
+                    )
+                    if not tariff:
+                        raise ValueError("Tanlangan tarif topilmadi yoki o‘chirilgan.")
             row = await c.fetchrow("""INSERT INTO payments(
                 user_id,tariff_id,movie_id,amount,receipt_file_id,variant_id,
                 tariff_title,tariff_days,tariff_kind

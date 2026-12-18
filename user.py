@@ -386,12 +386,13 @@ async def watch_variant(call, bot: Bot):
 
 
 # ───────── to‘lov ─────────
-async def start_payment(call, state, title, amount, tariff_id=None, movie_id=None, variant_id=None):
+async def start_payment(call, state, title, amount, tariff_id=None, movie_id=None, variant_id=None, tariff_snapshot=None):
     systems = await db.payment_systems()
     if not systems:
         await call.answer("To‘lov tizimi hozircha sozlanmagan. Admin bilan bog‘laning.", show_alert=True); return
     await state.set_state(UserFlow.receipt)
-    await state.update_data(tariff_id=tariff_id, movie_id=movie_id, variant_id=variant_id, amount=amount, title=title)
+    await state.update_data(tariff_id=tariff_id, movie_id=movie_id, variant_id=variant_id,
+                             amount=amount, title=title, tariff_snapshot=tariff_snapshot)
     lines = [f"💳 <b>{e(title)}</b>", f"Summa: <b>{amount:,} so‘m</b>\n"]
     lines += [f"• {e(s['name'])}: <code>{e(s['number'])}</code>" for s in systems]
     lines.append("\nTo‘lovdan so‘ng <b>chek rasmini</b> yuboring.")
@@ -431,14 +432,20 @@ async def choose_tariff(call, state: FSMContext, bot: Bot):
     if not await _guard(call, bot): return
     t = await db.tariff(int(call.data.split(":")[1]))
     if not t or not t["active"]: await call.answer("Tarif topilmadi.", show_alert=True); return
-    await start_payment(call, state, t["title"], t["price"], tariff_id=t["id"])
+    await start_payment(
+        call, state, t["title"], t["price"], tariff_id=t["id"],
+        tariff_snapshot={"title": t["title"], "days": t["days"], "kind": t["kind"]},
+    )
 
 
 @router.message(UserFlow.receipt, F.photo)
 async def receipt(msg, state: FSMContext, bot: Bot):
     if not await gate(msg, bot): return
     d = await state.get_data()
-    row = await db.payment(msg.from_user.id, d.get("tariff_id"), d.get("movie_id"), d["amount"], msg.photo[-1].file_id, d.get("variant_id"))
+    row = await db.payment(
+        msg.from_user.id, d.get("tariff_id"), d.get("movie_id"), d["amount"],
+        msg.photo[-1].file_id, d.get("variant_id"), d.get("tariff_snapshot"),
+    )
     pid = row["id"]
     caption = f"Chek #{pid}\nFoydalanuvchi: {e(msg.from_user.full_name)} (<code>{msg.from_user.id}</code>)\n{e(d.get('title'))}\nSumma: {d['amount']:,} so‘m"
     for uid in await db.payment_admins():
