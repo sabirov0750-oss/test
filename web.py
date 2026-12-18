@@ -1,5 +1,6 @@
 """WebApp katalog (Telegram Mini App) va Web Panel (admin kuzatuv paneli)."""
 import hashlib, hmac, io, json, time, logging
+from collections import OrderedDict
 from urllib.parse import parse_qsl
 from aiohttp import web
 import db
@@ -8,7 +9,31 @@ from config import BOT_TOKEN
 from utils import e, fmt_dt
 
 log = logging.getLogger(__name__)
-_cover_cache = {}
+_cover_cache = OrderedDict()
+_cover_cache_bytes = 0
+_COVER_CACHE_MAX_BYTES = 32 * 1024 * 1024
+
+
+def _cover_cached(file_id):
+    data = _cover_cache.get(file_id)
+    if data is not None:
+        _cover_cache.move_to_end(file_id)
+    return data
+
+
+def _cache_cover(file_id, data):
+    """Poster keshini item soni emas, umumiy RAM hajmi bo‘yicha cheklaydi."""
+    global _cover_cache_bytes
+    if len(data) > _COVER_CACHE_MAX_BYTES:
+        return
+    previous = _cover_cache.pop(file_id, None)
+    if previous is not None:
+        _cover_cache_bytes -= len(previous)
+    while _cover_cache and _cover_cache_bytes + len(data) > _COVER_CACHE_MAX_BYTES:
+        _, removed = _cover_cache.popitem(last=False)
+        _cover_cache_bytes -= len(removed)
+    _cover_cache[file_id] = data
+    _cover_cache_bytes += len(data)
 
 CATALOG_HTML = """<!doctype html><html lang="uz"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -100,7 +125,7 @@ async def cover(request):
     if not m or not m.get("cover_file_id"):
         raise web.HTTPNotFound()
     fid = m["cover_file_id"]
-    data = _cover_cache.get(fid)
+    data = _cover_cached(fid)
     if data is None:
         buf = io.BytesIO()
         try:
@@ -108,9 +133,7 @@ async def cover(request):
         except Exception:
             raise web.HTTPNotFound()
         data = buf.getvalue()
-        if len(_cover_cache) > 300:
-            _cover_cache.clear()
-        _cover_cache[fid] = data
+        _cache_cover(fid, data)
     return web.Response(body=data, content_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
 
 
