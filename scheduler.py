@@ -14,7 +14,11 @@ async def expire_and_remind(bot):
         for r in rows:
             for col, name in (("tariff", "Premium"), ("vip", "VIP")):
                 until, rem = r[f"{col}_until"], r[f"{col}_reminded"]
-                if until and rem != until:
+                # Har bir muddatni alohida tekshiramiz: boshqa turdagi
+                # obuna sababli uzoq muddatli VIP/Premium eslatmasi ketmasin.
+                from datetime import datetime, timedelta, timezone
+                now = datetime.now(timezone.utc)
+                if until and now < until <= now + timedelta(days=1) and rem != until:
                     try:
                         await bot.send_message(r["user_id"], f"⏰ {name} muddatingiz {fmt_dt(until)} da tugaydi. ⭐ Premium bo‘limidan uzaytiring.")
                     except Exception:
@@ -39,9 +43,9 @@ async def run_scheduled_posts(bot):
     for p in await db.due_posts():
         try:
             await bot.copy_message(p["chat_id"], p["from_chat"], p["message_id"])
-        except Exception:
-            # Xatoda post "done" bo'lmaydi: keyingi siklda qayta uriniladi.
+        except Exception as exc:
             log.exception("Rejalashtirilgan post yuborilmadi: %s", p["id"])
+            await db.post_failed(p["id"], exc)
         else:
             await db.post_done(p["id"])
 
