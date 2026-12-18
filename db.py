@@ -537,7 +537,8 @@ async def payment(uid, tariff_id, movie_id_, amount, receipt, variant_id=None):
                 tariff["title"] if tariff else None,
                 tariff["days"] if tariff else None,
                 tariff["kind"] if tariff else None)
-            return row["id"]
+            # Caller чек ID ва boshqa ustunlarni dict ko‘rinishida kutadi.
+            return dict(row)
 
 
 async def pending_payments(): return await _all("SELECT * FROM payments WHERE status='pending' ORDER BY id")
