@@ -736,9 +736,10 @@ async def post_done(pid):
 
 async def post_failed(pid, error):
     # Xatoda lock bo‘shatiladi, keyingi urinish exponential backoff bilan.
-    await _run("""UPDATE scheduled_posts SET attempts=attempts+1,
+    return await _one("""UPDATE scheduled_posts SET attempts=attempts+1,
         next_attempt_at=NOW()+make_interval(mins=>LEAST(60,POWER(2,attempts)::int)),
-        last_error=?,locked_until=NULL WHERE id=? AND done=FALSE""", (str(error)[:500], pid))
+        last_error=?,locked_until=NULL WHERE id=? AND done=FALSE
+        RETURNING attempts""", (str(error)[:500], pid))
 
 
 # ───────── web sessiyalar ─────────

@@ -59,6 +59,20 @@ class ReminderTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ScheduledPostTests(unittest.IsolatedAsyncioTestCase):
+    async def test_owner_is_notified_after_eight_failed_attempts(self):
+        post = {"id": 9, "chat_id": "c1", "from_chat": 10, "message_id": 99}
+        bot = SimpleNamespace(
+            copy_message=AsyncMock(side_effect=RuntimeError("bad source")),
+            send_message=AsyncMock(),
+        )
+        with patch.object(db, "due_posts", new=AsyncMock(return_value=[post])), \
+             patch.object(db, "post_failed", new=AsyncMock(return_value={"attempts": 8})), \
+             patch.object(scheduler, "OWNER_ID", 123):
+            await scheduler.run_scheduled_posts(bot)
+        bot.send_message.assert_awaited_once()
+        self.assertEqual(bot.send_message.await_args.args[0], 123)
+        self.assertIn("8 marta", bot.send_message.await_args.args[1])
+
     async def test_failed_post_is_backed_off_and_does_not_block_later_post(self):
         posts = [
             {"id": 1, "chat_id": "c1", "from_chat": 10, "message_id": 1},
@@ -66,7 +80,7 @@ class ScheduledPostTests(unittest.IsolatedAsyncioTestCase):
         ]
         bot = SimpleNamespace(copy_message=AsyncMock(side_effect=[RuntimeError("bad source"), object()]))
         with patch.object(db, "due_posts", new=AsyncMock(return_value=posts)), \
-             patch.object(db, "post_failed", new=AsyncMock()) as failed, \
+             patch.object(db, "post_failed", new=AsyncMock(return_value=None)) as failed, \
              patch.object(db, "post_done", new=AsyncMock()) as done:
             await scheduler.run_scheduled_posts(bot)
         failed.assert_awaited_once()
