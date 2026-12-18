@@ -107,16 +107,31 @@ async def _send_one(bot, uid, item, caption=None, protect=False):
 
 
 async def deliver(bot, uid, m, protect, v=None):
+    """Kontentning barcha mavjud qismlarini yuboradi; qisman yuborishni muvaffaqiyat deb ko‘rsatmaydi."""
     if v is not None:
         sent = await _send_one(bot, uid, v, None, protect)
-    else:
-        sent = await _send_one(bot, uid, m, None, protect)
-        for p in await db.parts(m["id"]):
-            if await _send_one(bot, uid, p, f"{p['part_no']}-qism", protect):
-                sent = True
-    if sent:
+        if sent:
+            await db.record_view(uid, m["id"])
+        return sent
+
+    items = []
+    if m.get("video_file_id") or (m.get("source_chat_id") and m.get("source_message_id")):
+        items.append((m, None))
+    parts = await db.parts(m["id"])
+    items.extend((p, f"{p['part_no']}-qism") for p in parts)
+    if not items:
+        return False
+
+    results = []
+    for item, caption in items:
+        results.append(await _send_one(bot, uid, item, caption, protect))
+    complete = all(results)
+    if complete:
         await db.record_view(uid, m["id"])
-    return sent
+    elif any(results):
+        log.warning("Kino qisman yuborildi: movie_id=%s, uid=%s, success=%s/%s",
+                    m["id"], uid, sum(results), len(results))
+    return complete
 
 
 async def show_code(msg, code, bot):
@@ -370,27 +385,35 @@ async def start_payment(call, state, title, amount, tariff_id=None, movie_id=Non
 
 
 @router.callback_query(F.data.startswith("buy_movie:"))
-async def buy_movie(call, state: FSMContext):
+async def buy_movie(call, state: FSMContext, bot: Bot):
+    if not await _guard(call, bot): return
     m = await db.movie_id(int(call.data.split(":")[1]))
     if not m: await call.answer("Kino topilmadi.", show_alert=True); return
+    if (m.get("access_type") or ("premium" if m.get("is_paid") else "free")) != "paid":
+        await call.answer("Bu kino alohida sotuvda emas.", show_alert=True); return
     if await db.has_movie_access(call.from_user.id, m["id"]):
         await call.answer("Bu kino sizda allaqachon mavjud.", show_alert=True); return
     await start_payment(call, state, m.get("title") or "Kino", m["price"], movie_id=m["id"])
 
 
 @router.callback_query(F.data.startswith("buy_variant:"))
-async def buy_variant(call, state: FSMContext):
+async def buy_variant(call, state: FSMContext, bot: Bot):
+    if not await _guard(call, bot): return
     v = await db.variant(int(call.data.split(":")[1]))
     if not v: await call.answer("Variant topilmadi.", show_alert=True); return
+    if v.get("access_type") != "paid":
+        await call.answer("Bu variant alohida sotuvda emas.", show_alert=True); return
     if await db.has_variant_access(call.from_user.id, v["id"]):
         await call.answer("Bu variant sizda allaqachon mavjud.", show_alert=True); return
     m = await db.movie_id(v["movie_id"])
-    await start_payment(call, state, f"{(m or {}).get('title') or 'Kino'} — {v.get('language')} {v.get('quality')}",
+    if not m: await call.answer("Kino topilmadi.", show_alert=True); return
+    await start_payment(call, state, f"{m.get('title') or 'Kino'} — {v.get('language')} {v.get('quality')}",
                         v["price"], movie_id=v["movie_id"], variant_id=v["id"])
 
 
 @router.callback_query(F.data.startswith("tariff:"))
-async def choose_tariff(call, state: FSMContext):
+async def choose_tariff(call, state: FSMContext, bot: Bot):
+    if not await _guard(call, bot): return
     t = await db.tariff(int(call.data.split(":")[1]))
     if not t or not t["active"]: await call.answer("Tarif topilmadi.", show_alert=True); return
     await start_payment(call, state, t["title"], t["price"], tariff_id=t["id"])
