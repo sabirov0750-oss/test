@@ -77,7 +77,7 @@ async def leave_admin(msg, state: FSMContext):
     await msg.answer("🏠 Asosiy menyu", reply_markup=await keyboards.user_menu())
 
 
-@router.callback_query(F.data == "cancel")
+@router.callback_query(F.data == "cancel", IsAdmin())
 async def cancel_flow(call, state: FSMContext):
     await state.clear()
     await call.message.answer("❌ Amal bekor qilindi.", reply_markup=keyboards.admin_menu()); await call.answer()
