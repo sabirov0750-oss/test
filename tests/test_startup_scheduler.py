@@ -3,12 +3,17 @@ from unittest.mock import AsyncMock, patch
 
 import routers
 import scheduler
+import main
 
 
 class StartupSmokeTests(unittest.TestCase):
     def test_all_runtime_modules_import_and_dispatcher_builds(self):
         dispatcher = routers.build_dispatcher()
         self.assertEqual(len(dispatcher.sub_routers), 4)
+
+    def test_legacy_main_entrypoint_exports_bot_main(self):
+        from bot import main as bot_main
+        self.assertIs(main.main, bot_main)
 
 
 class ScheduledPostTests(unittest.IsolatedAsyncioTestCase):

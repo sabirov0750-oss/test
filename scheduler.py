@@ -15,11 +15,15 @@ async def expire_and_remind(bot):
             for col, name in (("tariff", "Premium"), ("vip", "VIP")):
                 until, rem = r[f"{col}_until"], r[f"{col}_reminded"]
                 if until and rem != until:
-                    await db._run(f"UPDATE users SET {col}_reminded={col}_until WHERE user_id=?", (r["user_id"],))
                     try:
                         await bot.send_message(r["user_id"], f"⏰ {name} muddatingiz {fmt_dt(until)} da tugaydi. ⭐ Premium bo‘limidan uzaytiring.")
                     except Exception:
-                        pass
+                        # Xabar yuborilmasa, keyingi siklda qayta urinib ko‘rish uchun
+                        # reminder ustunini o‘zgartirmaymiz.
+                        log.warning("Muddat eslatmasi yuborilmadi: uid=%s, type=%s",
+                                    r["user_id"], col, exc_info=True)
+                    else:
+                        await db._run(f"UPDATE users SET {col}_reminded={col}_until WHERE user_id=?", (r["user_id"],))
     rows = await db._all("""SELECT user_id FROM users
         WHERE (tariff_until IS NOT NULL AND tariff_until<=NOW()) OR (vip_until IS NOT NULL AND vip_until<=NOW())""")
     for r in rows:
