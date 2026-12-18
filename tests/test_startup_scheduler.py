@@ -3,7 +3,9 @@ from unittest.mock import AsyncMock, patch
 
 import routers
 import scheduler
-import main\nfrom pg_storage import PostgresStorage, _key\nfrom aiogram.fsm.storage.base import StorageKey
+import main
+from pg_storage import PostgresStorage, _key
+from aiogram.fsm.storage.base import StorageKey
 
 
 class StartupSmokeTests(unittest.TestCase):
