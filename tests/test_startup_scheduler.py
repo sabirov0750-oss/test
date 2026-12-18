@@ -12,14 +12,11 @@ class StartupSmokeTests(unittest.TestCase):
     def test_all_runtime_modules_import_and_dispatcher_builds(self):
         dispatcher = routers.build_dispatcher()
         self.assertEqual(len(dispatcher.sub_routers), 4)
+        self.assertIsInstance(dispatcher.storage, PostgresStorage)
 
     def test_legacy_main_entrypoint_exports_bot_main(self):
         from bot import main as bot_main
         self.assertIs(main.main, bot_main)
-
-    def test_dispatcher_uses_postgres_fsm_storage_by_default(self):
-        dispatcher = routers.build_dispatcher()
-        self.assertIsInstance(dispatcher.storage, PostgresStorage)
 
     def test_fsm_storage_key_contains_isolation_fields(self):
         key = StorageKey(bot_id=1, chat_id=2, user_id=3, thread_id=4, business_connection_id="bc", destiny="default")
