@@ -575,9 +575,9 @@ async def channel_target(msg, state: FSMContext, bot: Bot):
     elif kind == "request":
         if not (raw.startswith("-100") and raw[1:].isdigit()):
             await msg.answer("-100... ko‘rinishidagi chat ID yuboring."); return
-        from channels import bot_is_admin
-        if not await bot_is_admin(bot, raw):
-            await msg.answer("❌ Bot bu kanal/guruhda admin emas yoki unga kira olmadi. Botni ADMIN qiling va qayta yuboring."); return
+        from channels import bot_can_manage_join_requests
+        if not await bot_can_manage_join_requests(bot, raw):
+            await msg.answer("❌ Bot admin emas yoki unda «Foydalanuvchilarni taklif qilish» huquqi yo‘q. Botga shu huquqni bering va qayta yuboring."); return
         await state.update_data(chat_id=raw); await state.set_state(ChannelFlow.url)
         await msg.answer("Endi so‘rovli (join request) taklif havolasini yuboring (https://t.me/+...):"); return
     else:
@@ -592,7 +592,8 @@ async def channel_target(msg, state: FSMContext, bot: Bot):
 @router.message(ChannelFlow.url)
 async def channel_url(msg, state: FSMContext):
     url = (msg.text or "").strip()
-    if not url.startswith("https://"): await msg.answer("https:// bilan boshlanadigan havola yuboring."); return
+    if not (url.startswith("https://t.me/+") or url.startswith("https://t.me/joinchat/")):
+        await msg.answer("So‘rovli taklif havolasi https://t.me/+... yoki https://t.me/joinchat/... ko‘rinishida bo‘lishi kerak."); return
     d = await state.get_data()
     await db.add_channel(d["title"], d["chat_id"], url, "request")
     await state.clear()
