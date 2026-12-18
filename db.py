@@ -179,7 +179,7 @@ def _sql(query):
                 state = "double_quote"
                 continue
             if ch == "$":
-                match = re.match(r"\\$[A-Za-z_][A-Za-z_0-9]*\\$|\\$\\$", query[i:])
+                match = re.match(r"\$[A-Za-z_][A-Za-z_0-9]*\$|\$\$", query[i:])
                 if match:
                     dollar_tag = match.group(0)
                     out.append(dollar_tag)
@@ -219,7 +219,7 @@ def _sql(query):
         if state == "line_comment":
             out.append(ch)
             i += 1
-            if ch == "\\n":
+            if ch == "\n":
                 state = "normal"
             continue
 
