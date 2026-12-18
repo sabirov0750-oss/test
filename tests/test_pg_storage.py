@@ -13,11 +13,14 @@ class FakeConnection:
 
     async def execute(self, query, *args):
         key = args[0]
-        if query.startswith("INSERT INTO fsm_storage"):
+        if query.startswith("INSERT INTO fsm_storage") and "SET state=EXCLUDED.state" in query:
             state = args[1]
             self.rows.setdefault(key, {"state": state, "data": {}})
-            if key in self.rows and self.rows[key]["state"] is None and state is not None:
-                self.rows[key]["state"] = state
+            self.rows[key]["state"] = state
+        elif query.startswith("INSERT INTO fsm_storage") and "SET data=EXCLUDED.data" in query:
+            encoded = args[1]
+            self.rows.setdefault(key, {"state": None, "data": {}})
+            self.rows[key]["data"] = json.loads(encoded)
         elif query.startswith("UPDATE fsm_storage SET state"):
             self.rows[key]["state"] = args[1]
         elif query.startswith("UPDATE fsm_storage SET data"):
