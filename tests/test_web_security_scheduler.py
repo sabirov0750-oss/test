@@ -80,7 +80,7 @@ class ScheduledPostTests(unittest.IsolatedAsyncioTestCase):
         ]
         bot = SimpleNamespace(copy_message=AsyncMock(side_effect=[RuntimeError("bad source"), object()]))
         with patch.object(db, "due_posts", new=AsyncMock(return_value=posts)), \
-             patch.object(db, "post_failed", new=AsyncMock()) as failed, \
+             patch.object(db, "post_failed", new=AsyncMock(return_value=None)) as failed, \
              patch.object(db, "post_done", new=AsyncMock()) as done:
             await scheduler.run_scheduled_posts(bot)
         failed.assert_awaited_once()
