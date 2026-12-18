@@ -275,7 +275,7 @@ async def var_media(msg, state: FSMContext):
     await msg.answer("🗣 Tilni tanlang:", reply_markup=keyboards.ik([[(l, f"vl:{i}")] for i, l in enumerate(LANGS)]))
 
 
-@router.callback_query(VariantFlow.lang, F.data.startswith("vl:"))
+@router.callback_query(VariantFlow.lang, F.data.startswith("vl:"), Perm("movies"))
 async def var_lang(call, state: FSMContext):
     await state.update_data(v_lang=LANGS[int(call.data[3:])].split(" ", 1)[1])
     await state.set_state(VariantFlow.quality)
@@ -283,7 +283,7 @@ async def var_lang(call, state: FSMContext):
     await call.answer()
 
 
-@router.callback_query(VariantFlow.quality, F.data.startswith("vq:"))
+@router.callback_query(VariantFlow.quality, F.data.startswith("vq:"), Perm("movies"))
 async def var_quality(call, state: FSMContext):
     d = await state.get_data()
     await db.add_variant(d["movie_id"], d["v_lang"], call.data[3:], d.get("access") or "free", d.get("price") or 0,
