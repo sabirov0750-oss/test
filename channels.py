@@ -16,6 +16,19 @@ async def bot_is_admin(bot, chat_id) -> bool:
         return False
 
 
+async def bot_can_manage_join_requests(bot, chat_id) -> bool:
+    """Join request update va invite linklar uchun admin huquqini tekshiradi."""
+    try:
+        me = await bot.me()
+        member = await bot.get_chat_member(chat_id, me.id)
+        if member.status == "creator":
+            return True
+        return member.status == "administrator" and bool(getattr(member, "can_invite_users", False))
+    except Exception:
+        log.warning("Bot join request huquqini tekshira olmadi: chat=%s", chat_id, exc_info=True)
+        return False
+
+
 async def check_subscription(bot, uid: int) -> bool:
     if await db.get_setting("fake_subscription", "0") == "1":
         return True
