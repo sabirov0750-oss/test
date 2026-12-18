@@ -1,7 +1,7 @@
 name: Python validation
 on:
   push:
-    branches: [functional-fixes, bot-repair-20261218]
+    branches: [main, master, "**"]
   pull_request:
     branches: [main, master]
 jobs:
