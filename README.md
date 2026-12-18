@@ -1,77 +1,35 @@
-# Telegram Kino Bot — texnik arxitektura va amalga oshirish holati
+# Telegram Kino Bot
 
-Loyiha Python 3.11, Aiogram 3 va PostgreSQL asosida ishlab chiqiladi. Ushbu README arxitektura talablarini va ayni branchdagi kodning haqiqiy holatini qayd etadi.
+Python 3.11 · Aiogram 3 · PostgreSQL (asyncpg). Ishga tushirish: `python bot.py`.
 
-## Tizim qismlari
-1. Foydalanuvchi Telegram bot: kino kodi/qidiruv, yangi va top kinolar, kino ko‘rish, Premium, profil.
-2. Admin bot paneli: kino kontenti, majburiy obuna, to‘lov, tarif, foydalanuvchi, statistika, broadcast va sozlamalar.
-3. Telegram WebApp katalogi.
-4. Web Panel va sessiya boshqaruvi.
+## Konfiguratsiya (`.env` yoki hosting Variables)
+`BOT_TOKEN`, `OWNER_ID`, `DATABASE_URL` (PostgreSQL), `TIMEZONE`, `LOG_LEVEL`.
+WebApp katalog va Web Panel uchun: `WEBAPP_URL` (https manzil) va hosting bergan `PORT`.
+Kino kanali: botda `/setchannel @kanal` (yopiq kanal: `/setchannel -100... https://t.me/+taklif`).
 
-## Foydalanuvchi oqimi
-/start foydalanuvchini PostgreSQL bazasiga yozadi, referal parametrini qabul qiladi va majburiy Telegram obunasini tekshiradi. Asosiy menyu: 🔢 Kino kodi, 🔍 Kino qidirish, 🆕 Yangi kinolar, 🔥 Top kinolar, ⭐ Premium, 👤 Profil, ℹ️ Yordam. Kino kartasida poster, nom, kod, yil, janr, tavsif va ko‘rish tugmasi bo‘ladi.
+## Fayllar
+- `bot.py` — kirish nuqtasi va web server
+- `routers.py` — markaziy router: barcha bo‘lim routerlarini yagona tartibda yig‘adi
+- `states.py` — markaziy FSM: barcha suhbat holatlari (StatesGroup)
+- `db.py` — sxema (idempotent migratsiya) va so‘rovlar
+- `user.py` — foydalanuvchi oqimi, to‘lov, ko‘rish
+- `admin.py` — kinolar, variantlar, broadcast, majburiy obuna, cheklar
+- `admin_pay.py` — to‘lov tizimlari va Premium/VIP tariflar (1–365 kun)
+- `admin_extra.py` — foydalanuvchilar, reklama, matnlar, tugmalar, adminlar, postlar, referal
+- `web.py` — WebApp katalog va Web Panel (kuzatuv)
+- `scheduler.py` — muddat tugashi, eslatma, rejalashtirilgan postlar
 
-## Admin bo‘limlari
-- 🎬 Kinolar: qo‘shish, qism biriktirish, ro‘yxat, tahrirlash va o‘chirish.
-- 📊 Statistika: jami, faol va bloklangan foydalanuvchilar, kinolar, ko‘rishlar, to‘lovlar.
-- 📣 Xabar yuborish: matn, rasm, video yoki forward postni nusxalash.
-- 📢 Kanalga post: kanal/guruhga kontent yuborish.
-- 👥 Foydalanuvchilar: qidirish, profil, bloklash/blokdan chiqarish va Premium boshqaruvi.
-- 🔒 Majburiy manbalar: Telegram kanal/guruh, tashqi URL, boshqa bot.
-- ⭐ Premium/VIP: kun va narx bo‘yicha tariflar.
-- 💳 To‘lovlar: chekni ko‘rish, tasdiqlash yoki sabab bilan rad etish.
-- 📢 Reklama, ⚙️ matnlar/sozlamalar, 🌐 WebApp, 👨‍💼 admin rollari, 🔗 referal, 🖥 Web Panel.
+## Imkoniyatlar
+Kod/nom qidiruv, serial qismlari, til/sifat variantlari (alohida pullik xarid), free/premium/vip/pullik,
+chek bilan to‘lov (tranzaksion tasdiq), admin ruxsatlari (granular), majburiy obuna (kanal, so‘rovli havola,
+tashqi havola, bot), broadcast, kanalga post (hozir/rejalashtirilgan), reklama, matn va tugma nomlarini tahrirlash,
+referal mukofoti, WebApp katalog (initData tekshiruvi bilan), Web Panel (sessiya tokeni bilan).
 
-Har bir admin amali backendda ruxsat bilan himoyalanishi shart. Har bir ichki menyuda orqaga va asosiy menyuga qaytish bo‘lishi kerak.
+## Cheklovlar (halol holat)
+- Tashqi havola va boshqa bot obunasi API orqali tasdiqlanmaydi (faqat tugma).
+- Variantlar butun kino uchun (alohida qism uchun variant yo‘q).
+- Web Panel faqat kuzatuv uchun; cheklarni tasdiqlash botda.
+- Real Telegram token bilan end-to-end sinov hosting’da bajarilishi kerak.
 
-## Kontent modeli
-- Bitta kino — bitta kod.
-- Bitta kodga serial qismlari.
-- Har bir kino/qismga til va sifat variantlari (480p/720p/1080p; O‘zbekcha/Ruscha).
-- Kirish turlari: free, premium, vip yoki pullik.
-- Metadata: kod, nom, yil, janr, poster, tavsif.
-- Telegram manba posti uchun chat_id va message_id saqlanadi; bot `copy_message` orqali uzatadi. Lokal serverda videoni qayta saqlash shart emas.
-
-## Majburiy obuna turlari
-1. Telegram kanal/guruh: Telegram API bilan membership tekshiruvi.
-2. Shaxsiy/join-request manbasi: taklif havolasi; a’zolikni tekshirish Telegram API imkoniyati bilan cheklangan.
-3. Instagram/sayt kabi tashqi URL: faqat tugma, obuna deb API orqali tasdiqlanmaydi.
-4. Boshqa Telegram bot: yo‘naltiruvchi tugma.
-Yangi manbalar eski foydalanuvchilarga ham keyingi so‘rovdan boshlab tatbiq qilinadi.
-
-## Premium va to‘lov
-Admin ixtiyoriy kun, narx va premium/vip turidagi tarif yaratadi. Foydalanuvchi karta ma’lumotini oladi, chek rasmini yuboradi. Admin tasdiqlasa muddat uzayadi; rad etsa sabab foydalanuvchiga yuboriladi. To‘lov holatlari pending/approved/rejected. Tasdiqlash tranzaksion va takroriy tasdiqqa chidamli bo‘lishi kerak.
-
-## PostgreSQL jadvallari
-users, admins, movies, movie_parts, movie_variants, channels, tariffs, payments, cards, views, referrals, settings, advertisements, movie_requests, web_sessions. Migratsiyalar idempotent bo‘lishi, mavjud ma’lumotlarni o‘chirmasligi kerak.
-
-## Ishlab chiqish bosqichlari
-1. PostgreSQL, menyu, admin huquqlari, /start va majburiy obuna.
-2. Kino/serial, variantlar, qism, qidiruv va CRUD.
-3. Premium/VIP, tariflar, chek va to‘lov.
-4. Admin statistika, foydalanuvchilar, broadcast, kanal postlari, reklama.
-5. Referal, WebApp va Web Panel.
-6. Sinov, restart, migratsiya, xatolar va xavfsizlik.
-
-## Konfiguratsiya
-Hosting Variables yoki `.env`:
-- `BOT_TOKEN`
-- `OWNER_ID`
-- `DATABASE_URL` (PostgreSQL)
-- `TIMEZONE`
-- ixtiyoriy `WEBAPP_URL`, `LOG_LEVEL`
-
-SQLite production fallback yo‘q. Botni ishga tushirish: `python bot.py`.
-
-## Ushbu branchdagi amalga oshirish holati
-**Kiritilgan:** PostgreSQL asyncpg ulanishi va sxema; foydalanuvchi/kinolar/tarif/to‘lov/obuna jadvallari; kod va nom bo‘yicha qidiruv; free/premium/vip kirish maydoni; Telegram source chat/message saqlash ustunlari; kanal postini forward qilish orqali qabul qilish va copy_message; kino qismlari; chek tasdiqlash/rad etish; tariflar; broadcast copy; asosiy statistika; .env misoli.
-
-**Hali to‘liq bajarilmagan:** variantlar (til/sifat) uchun admin UI va foydalanuvchi tanlovi; har bir variantning mustaqil pullik xaridi; tashqi bot obunasini ishonchli tasdiqlash; admin huquqlarini barcha handlerlarda mayda granular tekshirish; foydalanuvchini to‘liq qidirish/bloklash/Premium boshqaruvi UI; kanalga rejalashtirilgan post; reklama boshqaruvi; bot matnlarini DB orqali tahrirlash; referal mukofot mexanizmi; WebApp katalog va Web Panel; avtomatik testlar va hostingda real PostgreSQL bilan end-to-end tekshiruv.
-
-Ushbu branchdagi kodni real token va PostgreSQL bilan sinamasdan “100% tayyor” deb hisoblamang. Botning barcha funksiyalari, migration va deployment sinovlari yakunlanishi kerak.
-
-
-## Telegram menyu dizayni — skrinshotlarga mos
-Admin menyusi ReplyKeyboardMarkup ko‘rinishida qayta joylashtirildi: ikki ustunli tugmalar, ayrim muhim bo‘limlar to‘liq qator, pastda Orqaga/Eski-yangi panel. 🎬 Kinolar ichida Kino/Serial/Drama/Anime tanlash, yuklash turi, post yasash, kanal posti, topish/tahrirlash, ro‘yxat va janrlar uchun alohida menyular bor. Majburiy kanallar va Premium/VIP uchun ham alohida tugma panellari yaratildi. Foydalanuvchi menyusi alohida saqlandi.
-
-Dizayn namuna skrinshotlaridagi Telegram standart klaviaturalariga moslangan; Telegram chat ranglari va tugma ko‘rinishini Telegram ilovasi o‘zi belgilaydi. Tugmalar paneli va har bir funksiyaning backend amali bir xil narsa emas: WebApp, Web Panel, reklama sozlamalari, matn/tugma muharriri, kanalga post, adminlar ruxsati va ayrim qo‘shimcha bo‘limlar hali to‘liq funksional qilib yakunlanishi kerak.
+## Hosting
+Web server kerak bo‘lsa `Procfile` dagi `web:` jarayonidan foydalaning (PORT beriladi). Faqat polling kerak bo‘lsa `worker: python bot.py`.

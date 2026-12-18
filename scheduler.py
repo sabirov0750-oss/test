@@ -1,17 +1,53 @@
-"""Premium muddatlari tugashini tekshirish."""
+"""Fon vazifalari: muddat tugashi/eslatma va rejalashtirilgan kanal postlari."""
 import asyncio, logging
 import db
-log=logging.getLogger(__name__)
-async def tariff_checker(bot):
+from utils import fmt_dt
+
+log = logging.getLogger(__name__)
+
+
+async def expire_and_remind(bot):
+    if await db.get_setting("remind_on", "1") == "1":
+        rows = await db._all("""SELECT user_id,tariff_until,vip_until,tariff_reminded,vip_reminded FROM users
+            WHERE (tariff_until>NOW() AND tariff_until<=NOW()+INTERVAL '1 day' AND tariff_reminded IS DISTINCT FROM tariff_until)
+               OR (vip_until>NOW() AND vip_until<=NOW()+INTERVAL '1 day' AND vip_reminded IS DISTINCT FROM vip_until)""")
+        for r in rows:
+            for col, name in (("tariff", "Premium"), ("vip", "VIP")):
+                until, rem = r[f"{col}_until"], r[f"{col}_reminded"]
+                if until and rem != until:
+                    await db._run(f"UPDATE users SET {col}_reminded={col}_until WHERE user_id=?", (r["user_id"],))
+                    try:
+                        await bot.send_message(r["user_id"], f"⏰ {name} muddatingiz {fmt_dt(until)} da tugaydi. ⭐ Premium bo‘limidan uzaytiring.")
+                    except Exception:
+                        pass
+    rows = await db._all("""SELECT user_id FROM users
+        WHERE (tariff_until IS NOT NULL AND tariff_until<=NOW()) OR (vip_until IS NOT NULL AND vip_until<=NOW())""")
+    for r in rows:
+        await db._run("""UPDATE users SET tariff_until=CASE WHEN tariff_until<=NOW() THEN NULL ELSE tariff_until END,
+            vip_until=CASE WHEN vip_until<=NOW() THEN NULL ELSE vip_until END WHERE user_id=?""", (r["user_id"],))
+        try:
+            await bot.send_message(r["user_id"], "⌛ Premium/VIP muddatingiz tugadi. ⭐ Premium bo‘limidan yangilashingiz mumkin.")
+        except Exception:
+            pass
+
+
+async def run_scheduled_posts(bot):
+    for p in await db.due_posts():
+        await db.post_done(p["id"])
+        try:
+            await bot.copy_message(p["chat_id"], p["from_chat"], p["message_id"])
+        except Exception:
+            log.exception("Rejalashtirilgan post yuborilmadi: %s", p["id"])
+
+
+async def background_jobs(bot):
+    tick = 0
     while True:
         try:
-            rows=await db._all("""SELECT user_id FROM users
-              WHERE (tariff_until IS NOT NULL AND tariff_until<=NOW())
-                 OR (vip_until IS NOT NULL AND vip_until<=NOW())""")
-            for r in rows:
-                await db._run("UPDATE users SET tariff_until=CASE WHEN tariff_until<=NOW() THEN NULL ELSE tariff_until END, vip_until=CASE WHEN vip_until<=NOW() THEN NULL ELSE vip_until END WHERE user_id=?",(r["user_id"],))
-                try: await bot.send_message(r["user_id"],"⌛ Premium/VIP muddatingiz tugadi.")
-                except Exception: pass
+            await run_scheduled_posts(bot)
+            if tick % 30 == 0:
+                await expire_and_remind(bot)
         except Exception:
-            log.exception("Premium muddatlarini tekshirishda xato")
-        await asyncio.sleep(1800)
+            log.exception("Fon vazifasida xato")
+        tick += 1
+        await asyncio.sleep(60)
