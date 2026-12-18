@@ -39,7 +39,7 @@ ADMIN_STATE_PERMISSIONS = {
     "MovieFlow": "movies", "VariantFlow": "movies", "EditMovie": "movies",
     "ChannelFlow": "channels", "UserSearch": "users", "AdFlow": "settings",
     "TextEdit": "settings", "BtnEdit": "settings", "RefEdit": "settings",
-    "PostFlow": "broadcast", "GenreFlow": "movies",
+    "GenreFlow": "movies",
     "PaySys": "settings", "TNew": "settings", "TEdit": "settings",
     "Grant": "settings", "PremChat": "settings",
 }
@@ -53,9 +53,11 @@ def required_admin_permission(state_name, state_data=None):
     if group == "AdminAdd":
         return "owner"
     if group == "AdminInput":
+        if step == "broadcast":
+            return "broadcast"
         return "payments" if (state_data or {}).get("action") == "reject_payment" else "movies"
-    if group == "PostFlow" and step == "content":
-        return "broadcast"
+    if group == "PostFlow":
+        return "broadcast" if step == "content" else "movies"
     return ADMIN_STATE_PERMISSIONS.get(group)
 
 
