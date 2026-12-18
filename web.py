@@ -60,7 +60,7 @@ async function load(q){
   try{
     const r=await fetch('/api/movies?q='+encodeURIComponent(q||''),{headers:{'X-Init-Data':tg?tg.initData:''}});
     const j=await r.json();
-    if(!r.ok){msg.textContent=j.error==='subscribe'?'📢 Katalogdan foydalanish uchun botda majburiy kanallarga obuna bo‘ling va /start bosing.':'Ruxsat yo‘q. Katalogni bot ichidan oching.';return;}
+    if(!r.ok){msg.textContent=j.error==='subscribe'?'📢 Katalogdan foydalanish uchun botda majburiy kanallarga obuna bo‘ling va /start bosing.':j.error==='banned'?'⛔ Hisobingiz bloklangan.':'Ruxsat yo‘q. Katalogni bot ichidan oching.';return;}
     bot=j.bot;msg.textContent=j.movies.length?'':'Hech narsa topilmadi.';
     for(const m of j.movies){
       const c=document.createElement('div');c.className='card';
@@ -105,6 +105,9 @@ async def api_movies(request):
     uid = verify_init(request.headers.get("X-Init-Data", ""))
     if not uid:
         return web.json_response({"error": "auth"}, status=401)
+    user = await db.get_user(uid)
+    if user and user.get("is_banned"):
+        return web.json_response({"error": "banned"}, status=403)
     if await db.get_setting("web_sub", "1") == "1":
         if not await db.is_admin(uid) and not await check_subscription(bot, uid):
             return web.json_response({"error": "subscribe"}, status=403)
