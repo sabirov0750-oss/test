@@ -432,7 +432,12 @@ async def add_join_request(uid, chat_id):
 
 
 async def has_join_request(uid, chat_id):
-    return bool(await _one("SELECT 1 AS ok FROM join_requests WHERE user_id=? AND chat_id=?", (uid, str(chat_id))))
+    # Faqat hali kutilayotgan so‘rov obuna sharti sifatida qabul qilinadi.
+    # Rad etilgan so‘rov qayta tekshiruvda foydalanuvchini o‘tkazib yubormasligi kerak.
+    return bool(await _one(
+        "SELECT 1 AS ok FROM join_requests WHERE user_id=? AND chat_id=? AND status='pending'",
+        (uid, str(chat_id)),
+    ))
 
 
 async def pending_join_requests(limit=20):
