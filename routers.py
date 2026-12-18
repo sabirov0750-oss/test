@@ -9,7 +9,7 @@ import time
 
 from aiogram import BaseMiddleware, Bot, Dispatcher, Router
 from aiogram.types import ErrorEvent, Message
-from aiogram.fsm.storage.memory import MemoryStorage
+from pg_storage import PostgresStorage
 
 import admin
 import admin_pay
@@ -127,7 +127,9 @@ def get_routers() -> tuple[Router, ...]:
 
 def build_dispatcher(storage=None) -> Dispatcher:
     """Yagona Dispatcher yaratadi va barcha routerlarni ulanadi."""
-    dp = Dispatcher(storage=storage or MemoryStorage())
+    # PostgreSQL pool bot.py da init_db() orqali avval ishga tushiriladi.
+    # Xotira storage o‘rniga persistent storage ishlatiladi.
+    dp = Dispatcher(storage=storage if storage is not None else PostgresStorage())
     dp.message.outer_middleware(MenuResetMiddleware())
     dp.errors.register(on_error)
     for router in get_routers():
