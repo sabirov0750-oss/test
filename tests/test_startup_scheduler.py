@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, patch
 
 import routers
 import scheduler
-import main
+import main\nfrom pg_storage import PostgresStorage, _key\nfrom aiogram.fsm.storage.base import StorageKey
 
 
 class StartupSmokeTests(unittest.TestCase):
@@ -14,6 +14,18 @@ class StartupSmokeTests(unittest.TestCase):
     def test_legacy_main_entrypoint_exports_bot_main(self):
         from bot import main as bot_main
         self.assertIs(main.main, bot_main)
+
+    def test_dispatcher_uses_postgres_fsm_storage_by_default(self):
+        dispatcher = routers.build_dispatcher()
+        self.assertIsInstance(dispatcher.storage, PostgresStorage)
+
+    def test_fsm_storage_key_contains_isolation_fields(self):
+        key = StorageKey(bot_id=1, chat_id=2, user_id=3, thread_id=4, business_connection_id="bc", destiny="default")
+        value = _key(key)
+        self.assertIn('"bot_id":1', value)
+        self.assertIn('"chat_id":2', value)
+        self.assertIn('"thread_id":4', value)
+        self.assertIn('"business_connection_id":"bc"', value)
 
 
 class ScheduledPostTests(unittest.IsolatedAsyncioTestCase):
