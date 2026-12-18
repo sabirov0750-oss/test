@@ -118,6 +118,10 @@ async def upload_mode_chosen(msg, state: FSMContext):
 @router.message(MovieFlow.code)
 async def add_code(msg, state: FSMContext):
     code = (msg.text or "").strip()
+    if code == "❌ Bekor qilish":
+        await state.clear()
+        await msg.answer("✅ Ko‘p kino yuklash yakunlandi.", reply_markup=keyboards.movie_admin())
+        return
     if not re.fullmatch(r"[A-Za-z0-9_\-]{1,40}", code):
         await msg.answer("Kod faqat harf, raqam, _ va - dan iborat bo‘lsin (40 belgigacha)."); return
     if await db.get_movie(code):
@@ -563,15 +567,17 @@ async def channel_target(msg, state: FSMContext, bot: Bot):
         if not (target.startswith("-100") and target[1:].isdigit()) and not re.fullmatch(r"[A-Za-z0-9_]{5,}", target):
             await msg.answer("Kanal username (@kanal), t.me/kanal havolasi yoki -100... chat ID yuboring."); return
         chat_id = target if target.startswith("-100") else "@" + target
-        try:
-            await bot.get_chat_member(chat_id, (await bot.me()).id)
-        except Exception:
-            await msg.answer("❌ Bot bu kanal/guruhga kira olmadi. Botni admin qiling va qayta yuboring."); return
+        from channels import bot_is_admin
+        if not await bot_is_admin(bot, chat_id):
+            await msg.answer("❌ Bot bu kanal/guruhda admin emas yoki unga kira olmadi. Botni ADMIN qiling va qayta yuboring."); return
         url = raw if raw.startswith(("https://", "http://")) else "https://t.me/" + target.lstrip("@")
         await db.add_channel(d["title"], chat_id, url, "telegram")
     elif kind == "request":
         if not (raw.startswith("-100") and raw[1:].isdigit()):
             await msg.answer("-100... ko‘rinishidagi chat ID yuboring."); return
+        from channels import bot_is_admin
+        if not await bot_is_admin(bot, raw):
+            await msg.answer("❌ Bot bu kanal/guruhda admin emas yoki unga kira olmadi. Botni ADMIN qiling va qayta yuboring."); return
         await state.update_data(chat_id=raw); await state.set_state(ChannelFlow.url)
         await msg.answer("Endi so‘rovli (join request) taklif havolasini yuboring (https://t.me/+...):"); return
     else:
