@@ -45,7 +45,16 @@ async def run_scheduled_posts(bot):
             await bot.copy_message(p["chat_id"], p["from_chat"], p["message_id"])
         except Exception as exc:
             log.exception("Rejalashtirilgan post yuborilmadi: %s", p["id"])
-            await db.post_failed(p["id"], exc)
+            result = await db.post_failed(p["id"], exc)
+            if result and result.get("attempts", 0) >= 8 and OWNER_ID:
+                try:
+                    await bot.send_message(
+                        OWNER_ID,
+                        f"⚠️ Rejalashtirilgan post #{p['id']} 8 marta yuborilmadi va avtomatik urinish to‘xtatildi. "
+                        f"Kanal va manba postini tekshiring. Xato: {str(exc)[:250]}",
+                    )
+                except Exception:
+                    log.warning("Post xatosi haqida egaga xabar yuborilmadi", exc_info=True)
         else:
             await db.post_done(p["id"])
 
