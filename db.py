@@ -132,6 +132,7 @@ CREATE TABLE IF NOT EXISTS scheduled_posts (
 ALTER TABLE scheduled_posts ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE scheduled_posts ADD COLUMN IF NOT EXISTS next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 ALTER TABLE scheduled_posts ADD COLUMN IF NOT EXISTS last_error TEXT;
+ALTER TABLE scheduled_posts ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_movies_code ON movies(code);
 CREATE INDEX IF NOT EXISTS idx_movies_title ON movies(title);
 CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status);
@@ -699,21 +700,33 @@ async def schedule_post(chat_id, from_chat, message_id, minutes):
 
 
 async def due_posts():
-    # Muvaffaqiyatsiz eski postlar backoff vaqtida navbatni band qilmaydi.
-    return await _all("""SELECT * FROM scheduled_posts
-        WHERE done=FALSE AND run_at<=NOW() AND next_attempt_at<=NOW() AND attempts<8
-        ORDER BY run_at,id LIMIT 20""")
+    # Bir nechta worker bir vaqtda ishlasa ham bitta postni ikki marta
+    # olmasligi uchun qatorlar tranzaksiyada SKIP LOCKED bilan band qilinadi.
+    async with POOL.acquire() as c:
+        async with c.transaction():
+            rows = await c.fetch("""WITH picked AS (
+                SELECT id FROM scheduled_posts
+                WHERE done=FALSE AND run_at<=NOW() AND next_attempt_at<=NOW()
+                  AND attempts<8 AND (locked_until IS NULL OR locked_until<=NOW())
+                ORDER BY run_at,id
+                FOR UPDATE SKIP LOCKED LIMIT 20
+            )
+            UPDATE scheduled_posts AS p
+            SET locked_until=NOW()+INTERVAL '10 minutes'
+            FROM picked WHERE p.id=picked.id
+            RETURNING p.*""")
+            return [dict(row) for row in rows]
 
 
 async def post_done(pid):
-    await _run("UPDATE scheduled_posts SET done=TRUE,last_error=NULL WHERE id=?", (pid,))
+    await _run("UPDATE scheduled_posts SET done=TRUE,last_error=NULL,locked_until=NULL WHERE id=?", (pid,))
 
 
 async def post_failed(pid, error):
-    # 1, 2, 4, 8... daqiqalik kutish; 8 urinishdan keyin navbatdan chiqariladi.
+    # Xatoda lock bo‘shatiladi, keyingi urinish exponential backoff bilan.
     await _run("""UPDATE scheduled_posts SET attempts=attempts+1,
         next_attempt_at=NOW()+make_interval(mins=>LEAST(60,POWER(2,attempts)::int)),
-        last_error=? WHERE id=? AND done=FALSE""", (str(error)[:500], pid))
+        last_error=?,locked_until=NULL WHERE id=? AND done=FALSE""", (str(error)[:500], pid))
 
 
 # ───────── web sessiyalar ─────────
