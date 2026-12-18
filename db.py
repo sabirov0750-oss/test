@@ -112,6 +112,14 @@ CREATE TABLE IF NOT EXISTS web_sessions (
  id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
  expires_at TIMESTAMPTZ NOT NULL, revoked_at TIMESTAMPTZ
 );
+-- Aiogram FSM: holatlar va bosqich ma'lumotlari restartdan keyin saqlanadi.
+CREATE TABLE IF NOT EXISTS fsm_storage (
+ storage_key TEXT PRIMARY KEY,
+ state TEXT,
+ data JSONB NOT NULL DEFAULT '{}'::jsonb,
+ updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_fsm_storage_updated ON fsm_storage(updated_at);
 CREATE TABLE IF NOT EXISTS join_requests (
  user_id BIGINT NOT NULL, chat_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY(user_id,chat_id)
