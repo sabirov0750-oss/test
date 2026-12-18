@@ -53,7 +53,8 @@ class PaymentSnapshotTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row["id"], 42)
         self.assertFalse(any("SELECT title,days,kind FROM tariffs" in q for q, _ in pool.connection.queries))
         insert = next(args for q, args in pool.connection.queries if "INSERT INTO payments" in q)
-        self.assertEqual(insert[-3:], ("Old Premium", 30, "premium"))
+        self.assertEqual(insert[-4:-1], ("Old Premium", 30, "premium"))
+        self.assertEqual(insert[-1], "tariff")
 
 
 if __name__ == "__main__":

@@ -671,7 +671,7 @@ async def pending(call):
 async def approve(call, bot: Bot):
     pid = int(call.data.rsplit(":", 1)[1])
     p = await db.approve_payment(pid, call.from_user.id)
-    if not p: await call.answer("Chek avval ko‘rib chiqilgan.", show_alert=True); return
+    if not p: await call.answer("Chek avval ko‘rib chiqilgan yoki xarid qilinadigan kontent o‘chirilgan. Tasdiqlanmadi.", show_alert=True); return
     text = "✅ To‘lov tasdiqlandi. Tarifingiz faollashtirildi. Rahmat!" if p.get("tariff_id") else "✅ To‘lov tasdiqlandi. Kino sizga ochildi — kodini yuboring yoki kartadan ▶️ bosing."
     try: await bot.send_message(p["user_id"], text)
     except Exception: pass

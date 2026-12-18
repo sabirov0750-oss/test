@@ -79,6 +79,13 @@ ALTER TABLE payments ADD COLUMN IF NOT EXISTS variant_id BIGINT REFERENCES movie
 ALTER TABLE payments ADD COLUMN IF NOT EXISTS tariff_title TEXT;
 ALTER TABLE payments ADD COLUMN IF NOT EXISTS tariff_days INTEGER;
 ALTER TABLE payments ADD COLUMN IF NOT EXISTS tariff_kind TEXT;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS payment_type TEXT;
+UPDATE payments SET payment_type=CASE
+    WHEN tariff_id IS NOT NULL THEN 'tariff'
+    WHEN variant_id IS NOT NULL THEN 'variant'
+    WHEN movie_id IS NOT NULL THEN 'movie'
+    ELSE 'unknown'
+END WHERE payment_type IS NULL;
 ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_movie_id_fkey;
 ALTER TABLE payments ADD CONSTRAINT payments_movie_id_fkey FOREIGN KEY (movie_id) REFERENCES movies(id) ON DELETE SET NULL;
 CREATE TABLE IF NOT EXISTS movie_purchases (
@@ -526,7 +533,8 @@ async def payment(uid, tariff_id, movie_id_, amount, receipt, variant_id=None, t
     async with POOL.acquire() as c:
         async with c.transaction():
             tariff = None
-            if tariff_id:
+            payment_type = "tariff" if tariff_id else "variant" if variant_id else "movie" if movie_id_ else "unknown"
+            if payment_type == "tariff":
                 if tariff_snapshot:
                     # Foydalanuvchi tarifni tanlagan paytdagi shartlar FSM'dan olinadi.
                     tariff = {
@@ -543,12 +551,12 @@ async def payment(uid, tariff_id, movie_id_, amount, receipt, variant_id=None, t
                         raise ValueError("Tanlangan tarif topilmadi yoki o‘chirilgan.")
             row = await c.fetchrow("""INSERT INTO payments(
                 user_id,tariff_id,movie_id,amount,receipt_file_id,variant_id,
-                tariff_title,tariff_days,tariff_kind
-            ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id""",
+                tariff_title,tariff_days,tariff_kind,payment_type
+            ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id""",
                 uid, tariff_id, movie_id_, amount, receipt, variant_id,
                 tariff["title"] if tariff else None,
                 tariff["days"] if tariff else None,
-                tariff["kind"] if tariff else None)
+                tariff["kind"] if tariff else None, payment_type)
             # Caller чек ID ва boshqa ustunlarni dict ko‘rinishida kutadi.
             return dict(row)
 
@@ -575,27 +583,49 @@ async def approve_payment(pid, admin):
             r = await c.fetchrow("SELECT * FROM payments WHERE id=$1 AND status='pending' FOR UPDATE", pid)
             if not r:
                 return None
-            await c.execute("UPDATE payments SET status='approved',reviewed_by=$1,reviewed_at=NOW() WHERE id=$2", admin, pid)
-            if r["tariff_id"]:
-                # Yangi to‘lovlarda snapshot ishlatiladi. Eski pending cheklar
-                # uchun esa moslik saqlanib, eski tarif yozuvidan foydalaniladi.
+
+            # To‘lov turi alohida saqlanadi: variant o‘chirilganda variant_id
+            # NULL bo‘lib qoladi, lekin uni butun kino xaridi deb talqin qilmaymiz.
+            payment_type = r.get("payment_type")
+            if not payment_type:
+                payment_type = ("tariff" if r["tariff_id"] else
+                                "variant" if r["variant_id"] else
+                                "movie" if r["movie_id"] else "unknown")
+
+            days = kind = None
+            if payment_type == "tariff":
+                if not r["tariff_id"]:
+                    return None
                 if r.get("tariff_days") is not None:
                     days, kind = r["tariff_days"], r.get("tariff_kind") or "premium"
                 else:
                     t = await c.fetchrow("SELECT days,kind FROM tariffs WHERE id=$1", r["tariff_id"])
-                    days, kind = (t["days"], t["kind"]) if t else (None, None)
-                if days:
-                    col = "vip_until" if kind == "vip" else "tariff_until"
-                    await c.execute(f"UPDATE users SET {col}=GREATEST(COALESCE({col},NOW()),NOW())+make_interval(days=>$1::int) WHERE user_id=$2",
-                                    days, r["user_id"])
-            elif r["variant_id"]:
+                    if not t:
+                        return None
+                    days, kind = t["days"], t["kind"]
+                if not days or days < 1:
+                    return None
+            elif payment_type == "variant":
+                if not r["variant_id"]:
+                    return None
+            elif payment_type == "movie":
+                if not r["movie_id"]:
+                    return None
+            else:
+                return None
+
+            await c.execute("UPDATE payments SET status='approved',reviewed_by=$1,reviewed_at=NOW() WHERE id=$2", admin, pid)
+            if payment_type == "tariff":
+                col = "vip_until" if kind == "vip" else "tariff_until"
+                await c.execute(f"UPDATE users SET {col}=GREATEST(COALESCE({col},NOW()),NOW())+make_interval(days=>$1::int) WHERE user_id=$2",
+                                days, r["user_id"])
+            elif payment_type == "variant":
                 await c.execute("INSERT INTO variant_purchases(user_id,variant_id,payment_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
                                 r["user_id"], r["variant_id"], pid)
-            elif r["movie_id"]:
+            elif payment_type == "movie":
                 await c.execute("INSERT INTO movie_purchases(user_id,movie_id,payment_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
                                 r["user_id"], r["movie_id"], pid)
             return dict(r)
-
 
 async def activate_tariff(uid, days, kind="premium"):
     if not 1 <= days <= 365:
