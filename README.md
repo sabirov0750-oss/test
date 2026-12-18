@@ -33,3 +33,7 @@ referal mukofoti, WebApp katalog (initData tekshiruvi bilan), Web Panel (sessiya
 
 ## Hosting
 Web server kerak bo‘lsa `Procfile` dagi `web:` jarayonidan foydalaning (PORT beriladi). Faqat polling kerak bo‘lsa `worker: python bot.py`.
+
+## Python va kutubxonalar
+`requirements.txt` aiogram 3.22+ va asyncpg 0.31+ ni talab qiladi: ular Python 3.14 uchun tayyor (wheel) paketlarga ega,
+shuning uchun hostingda Rust/kompilyatorsiz o‘rnatiladi. Eski `aiogram==3.13.1` + `pydantic-core 2.23` Python 3.14 da o‘rnatilmaydi.
