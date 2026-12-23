@@ -52,6 +52,7 @@ class ReminderTests(unittest.IsolatedAsyncioTestCase):
         bot = SimpleNamespace(send_message=AsyncMock())
         with patch.object(db, "get_setting", new=AsyncMock(return_value="1")), \
              patch.object(db, "_all", new=AsyncMock(side_effect=[[row], []])), \
+             patch.object(db, "_one", new=AsyncMock(return_value={"user_id": 77})), \
              patch.object(db, "_run", new=AsyncMock()):
             await scheduler.expire_and_remind(bot)
         bot.send_message.assert_awaited_once()
