@@ -282,7 +282,7 @@ async def tariffs_cb(call, bot: Bot):
 @router.message(Btn("profile"))
 async def profile(msg, bot: Bot):
     if not await gate(msg, bot): return
-    u = await db.touch_user(msg.from_user.id)
+    u = await db.get_user(msg.from_user.id)
     me = await bot.me()
     n = await db.referral_count(msg.from_user.id)
     text = (f"👤 <b>Profil</b>\n🆔 ID: <code>{msg.from_user.id}</code>\n"
@@ -331,8 +331,7 @@ async def sub_check(call, bot: Bot):
 
 @router.callback_query(F.data == "home")
 async def user_home(call, bot: Bot):
-    await db.touch_user(call.from_user.id)
-    u = await db.get_user(call.from_user.id)
+    u = await db.touch_user(call.from_user.id)
     if u and u.get("is_banned"):
         await call.answer("Hisobingiz bloklangan.", show_alert=True); return
     if not await db.is_admin(call.from_user.id) and not await check_subscription(bot, call.from_user.id):
