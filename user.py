@@ -118,10 +118,13 @@ async def deliver(bot, uid, m, protect, v=None):
         return sent
 
     items = []
-    if m.get("video_file_id") or (m.get("source_chat_id") and m.get("source_message_id")):
-        items.append((m, None))
+    has_base = bool(m.get("video_file_id") or (m.get("source_chat_id") and m.get("source_message_id")))
+    if has_base:
+        items.append((m, "1-qism" if await db.parts(m["id"]) else None))
     parts = await db.parts(m["id"])
-    items.extend((p, f"{p['part_no']}-qism") for p in parts)
+    # Bazadagi part_no qo‘shimcha qismlar uchun 1 dan boshlanadi;
+    # asosiy video mavjud bo‘lsa, foydalanuvchiga 2-qismdan ko‘rsatamiz.
+    items.extend((p, f"{p['part_no'] + (1 if has_base else 0)}-qism") for p in parts)
     if not items:
         return False
 
@@ -143,9 +146,15 @@ async def show_code(msg, code, bot):
         await msg.answer(await texts.get("not_found"))
         return False
     await card(msg, m, bot)
-    if await db.is_admin(msg.from_user.id) and not await db.variants(m["id"]):   # admin uchun kino darhol ochiladi
-        if not await deliver(bot, msg.from_user.id, m, False):
-            await msg.answer("Bu kinoga hali video biriktirilmagan.")
+    # Kod yuborilganda ruxsati bor foydalanuvchiga video darhol jo‘natiladi.
+    # Pullik/Premium bloklangan kontentda esa faqat xarid/tarif tugmasi ko‘rsatiladi.
+    if not await db.variants(m["id"]):
+        allowed, kind = await check_access(msg.from_user.id, m)
+        if allowed:
+            protect = kind != "admin" and (m.get("access_type") not in (None, "free") or
+                                            await db.get_setting("share_on", "1") != "1")
+            if not await deliver(bot, msg.from_user.id, m, protect):
+                await msg.answer("Bu kinoga hali video biriktirilmagan yoki Telegram manbasidan yuborib bo‘lmadi.")
     return True
 
 
@@ -511,6 +520,7 @@ async def receipt(msg, state: FSMContext, bot: Bot):
         row = await db.payment(
             msg.from_user.id, d.get("tariff_id"), d.get("movie_id"), amount,
             file_id, d.get("variant_id"), d.get("tariff_snapshot"),
+            receipt_type="photo" if is_photo else "document",
         )
     except Exception:
         log.exception("Chekni saqlashda xato: uid=%s", msg.from_user.id)
