@@ -374,10 +374,11 @@ async def search_movies(q, limit=10, offset=0):
     offset = max(int(offset), 0)
     return await _all(
         """SELECT * FROM movies
-           WHERE POSITION(LOWER(?) IN LOWER(COALESCE(title,''))) > 0
+           WHERE POSITION(LOWER(?) IN LOWER(code)) > 0
+              OR POSITION(LOWER(?) IN LOWER(COALESCE(title,''))) > 0
               OR POSITION(LOWER(?) IN LOWER(COALESCE(genre,''))) > 0
            ORDER BY id DESC LIMIT ? OFFSET ?""",
-        (q, q, limit, offset),
+        (q, q, q, limit, offset),
     )
 
 
