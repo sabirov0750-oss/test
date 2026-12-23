@@ -14,30 +14,64 @@ async def expire_and_remind(bot):
                OR (vip_until>NOW() AND vip_until<=NOW()+INTERVAL '1 day' AND vip_reminded IS DISTINCT FROM vip_until)""")
         for r in rows:
             for col, name in (("tariff", "Premium"), ("vip", "VIP")):
-                until, rem = r[f"{col}_until"], r[f"{col}_reminded"]
-                # Har bir muddatni alohida tekshiramiz: boshqa turdagi
-                # obuna sababli uzoq muddatli VIP/Premium eslatmasi ketmasin.
-                from datetime import datetime, timedelta, timezone
-                now = datetime.now(timezone.utc)
-                if until and now < until <= now + timedelta(days=1) and rem != until:
-                    try:
-                        await bot.send_message(r["user_id"], f"⏰ {name} muddatingiz {fmt_dt(until)} da tugaydi. ⭐ Premium bo‘limidan uzaytiring.")
-                    except Exception:
-                        # Xabar yuborilmasa, keyingi siklda qayta urinib ko‘rish uchun
-                        # reminder ustunini o‘zgartirmaymiz.
-                        log.warning("Muddat eslatmasi yuborilmadi: uid=%s, type=%s",
-                                    r["user_id"], col, exc_info=True)
-                    else:
-                        await db._run(f"UPDATE users SET {col}_reminded={col}_until WHERE user_id=?", (r["user_id"],))
-    rows = await db._all("""SELECT user_id FROM users
-        WHERE (tariff_until IS NOT NULL AND tariff_until<=NOW()) OR (vip_until IS NOT NULL AND vip_until<=NOW())""")
-    for r in rows:
-        await db._run("""UPDATE users SET tariff_until=CASE WHEN tariff_until<=NOW() THEN NULL ELSE tariff_until END,
-            vip_until=CASE WHEN vip_until<=NOW() THEN NULL ELSE vip_until END WHERE user_id=?""", (r["user_id"],))
+                until = r[f"{col}_until"]
+                if not until or r[f"{col}_reminded"] == until:
+                    continue
+                # Bir nechta worker ishlaganda ham eslatma faqat bitta jarayonda yuboriladi.
+                claimed = await db._one(
+                    f"""UPDATE users SET {col}_reminded={col}_until
+                        WHERE user_id=? AND {col}_until=?
+                          AND {col}_until>NOW()
+                          AND {col}_until<=NOW()+INTERVAL '1 day'
+                          AND {col}_reminded IS DISTINCT FROM {col}_until
+                        RETURNING user_id""",
+                    (r["user_id"], until),
+                )
+                if not claimed:
+                    continue
+                try:
+                    await bot.send_message(
+                        r["user_id"],
+                        f"⏰ {name} muddatingiz {fmt_dt(until)} da tugaydi. ⭐ Premium bo‘limidan uzaytiring.",
+                    )
+                except Exception:
+                    # Xabar yuborilmasa, keyingi siklda qayta urinish uchun claimni bo‘shatamiz.
+                    await db._run(
+                        f"UPDATE users SET {col}_reminded=NULL WHERE user_id=? AND {col}_until=? AND {col}_reminded=?",
+                        (r["user_id"], until, until),
+                    )
+                    log.warning("Muddat eslatmasi yuborilmadi: uid=%s, type=%s",
+                                r["user_id"], col, exc_info=True)
+
+    # Muddati tugagan ustunlarni bitta atomik UPDATE bilan tozalaymiz.
+    # RETURNING faqat bitta workerga beriladi — takroriy tugash xabarlari ketmaydi.
+    expired = await db._all("""WITH due AS (
+        SELECT user_id,
+               (tariff_until IS NOT NULL AND tariff_until<=NOW()) AS premium_expired,
+               (vip_until IS NOT NULL AND vip_until<=NOW()) AS vip_expired
+        FROM users
+        WHERE (tariff_until IS NOT NULL AND tariff_until<=NOW())
+           OR (vip_until IS NOT NULL AND vip_until<=NOW())
+    )
+    UPDATE users AS u
+       SET tariff_until=CASE WHEN u.tariff_until<=NOW() THEN NULL ELSE u.tariff_until END,
+           vip_until=CASE WHEN u.vip_until<=NOW() THEN NULL ELSE u.vip_until END
+      FROM due
+     WHERE u.user_id=due.user_id
+    RETURNING u.user_id,due.premium_expired,due.vip_expired""")
+    for row in expired:
+        kinds = []
+        if row["premium_expired"]:
+            kinds.append("Premium")
+        if row["vip_expired"]:
+            kinds.append("VIP")
         try:
-            await bot.send_message(r["user_id"], "⌛ Premium/VIP muddatingiz tugadi. ⭐ Premium bo‘limidan yangilashingiz mumkin.")
+            await bot.send_message(
+                row["user_id"],
+                f"⌛ {', '.join(kinds)} muddatingiz tugadi. ⭐ Premium bo‘limidan yangilashingiz mumkin.",
+            )
         except Exception:
-            pass
+            log.debug("Muddat tugashi xabari yuborilmadi: uid=%s", row["user_id"], exc_info=True)
 
 
 async def run_scheduled_posts(bot):
