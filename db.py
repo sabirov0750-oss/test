@@ -366,8 +366,19 @@ async def movie_id(mid): return await _one("SELECT * FROM movies WHERE id=?", (m
 
 
 async def search_movies(q, limit=10, offset=0):
-    return await _all("SELECT * FROM movies WHERE COALESCE(title,'') ILIKE ? OR COALESCE(genre,'') ILIKE ? ORDER BY id DESC LIMIT ? OFFSET ?",
-                      (f"%{q}%", f"%{q}%", limit, offset))
+    """Nom/janr bo‘yicha literal qidiruv; wildcard belgilar SQL patternga aylanmaydi."""
+    q = (q or "").strip()[:60]
+    if not q:
+        return []
+    limit = min(max(int(limit), 1), 50)
+    offset = max(int(offset), 0)
+    return await _all(
+        """SELECT * FROM movies
+           WHERE POSITION(LOWER(?) IN LOWER(COALESCE(title,''))) > 0
+              OR POSITION(LOWER(?) IN LOWER(COALESCE(genre,''))) > 0
+           ORDER BY id DESC LIMIT ? OFFSET ?""",
+        (q, q, limit, offset),
+    )
 
 
 async def movie_list(limit=20, offset=0): return await _all("SELECT * FROM movies ORDER BY id DESC LIMIT ? OFFSET ?", (limit, offset))
