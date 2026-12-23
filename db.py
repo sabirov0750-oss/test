@@ -529,23 +529,38 @@ async def update_tariff(tid, **fields):
 
 
 async def payment(uid, tariff_id, movie_id_, amount, receipt, variant_id=None, tariff_snapshot=None):
-    """To‘lov yaratilgan paytdagi tarif shartlarini chek bilan birga saqlaydi."""
+    """Chekni takroriy yuborishdan himoya qilib, tranzaksiyada yaratadi."""
     async with POOL.acquire() as c:
         async with c.transaction():
-            tariff = None
+            # Bitta foydalanuvchining chek yuborishlari ketma-ket bajariladi.
+            await c.execute("SELECT pg_advisory_xact_lock($1::bigint)", int(uid))
             payment_type = "tariff" if tariff_id else "variant" if variant_id else "movie" if movie_id_ else "unknown"
+            if payment_type == "unknown":
+                raise ValueError("To‘lov turi aniqlanmadi.")
+            existing = await c.fetchrow(
+                """SELECT id FROM payments
+                   WHERE user_id=$1 AND status='pending' AND payment_type=$2
+                     AND tariff_id IS NOT DISTINCT FROM $3
+                     AND movie_id IS NOT DISTINCT FROM $4
+                     AND variant_id IS NOT DISTINCT FROM $5
+                   ORDER BY id DESC LIMIT 1 FOR UPDATE""",
+                uid, payment_type, tariff_id, movie_id_, variant_id,
+            )
+            if existing:
+                return {"id": existing["id"], "existing": True}
+
+            tariff = None
             if payment_type == "tariff":
                 if tariff_snapshot:
-                    # Foydalanuvchi tarifni tanlagan paytdagi shartlar FSM'dan olinadi.
                     tariff = {
                         "title": tariff_snapshot["title"],
                         "days": int(tariff_snapshot["days"]),
                         "kind": tariff_snapshot["kind"],
                     }
                 else:
-                    # Eski chaqiruvlar uchun moslik.
                     tariff = await c.fetchrow(
-                        "SELECT title,days,kind FROM tariffs WHERE id=$1 FOR SHARE", tariff_id
+                        "SELECT title,days,kind FROM tariffs WHERE id=$1 AND active=TRUE FOR SHARE",
+                        tariff_id,
                     )
                     if not tariff:
                         raise ValueError("Tanlangan tarif topilmadi yoki o‘chirilgan.")
@@ -557,9 +572,7 @@ async def payment(uid, tariff_id, movie_id_, amount, receipt, variant_id=None, t
                 tariff["title"] if tariff else None,
                 tariff["days"] if tariff else None,
                 tariff["kind"] if tariff else None, payment_type)
-            # Caller чек ID ва boshqa ustunlarni dict ko‘rinishida kutadi.
-            return dict(row)
-
+            return {"id": row["id"], "existing": False}
 
 async def pending_payments(): return await _all("SELECT * FROM payments WHERE status='pending' ORDER BY id")
 async def get_payment(pid): return await _one("SELECT * FROM payments WHERE id=?", (pid,))
