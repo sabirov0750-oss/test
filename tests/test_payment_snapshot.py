@@ -12,8 +12,9 @@ class FakeTransaction:
 
 
 class FakeConnection:
-    def __init__(self):
+    def __init__(self, pending_id=None):
         self.queries = []
+        self.pending_id = pending_id
 
     def transaction(self):
         return FakeTransaction()
@@ -25,7 +26,7 @@ class FakeConnection:
     async def fetchrow(self, query, *args):
         self.queries.append((query, args))
         if "SELECT id FROM payments" in query:
-            return None
+            return {"id": self.pending_id} if self.pending_id else None
         if "SELECT title,days,kind FROM tariffs" in query:
             return {"title": "Premium 30", "days": 30, "kind": "premium"}
         return {"id": 42}
@@ -50,6 +51,14 @@ class PaymentSnapshotTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(db, "POOL", FakePool()):
             row = await db.payment(123, 7, None, 9000, "receipt-file")
         self.assertEqual(row["id"], 42)
+
+    async def test_duplicate_pending_payment_reuses_existing_request(self):
+        pool = FakePool()
+        pool.connection.pending_id = 77
+        with patch.object(db, "POOL", pool):
+            row = await db.payment(123, 7, None, 9000, "second-receipt")
+        self.assertEqual(row, {"id": 77, "existing": True})
+        self.assertFalse(any("INSERT INTO payments" in q for q, _ in pool.connection.queries))
 
     async def test_payment_uses_terms_captured_when_tariff_was_selected(self):
         pool = FakePool()
