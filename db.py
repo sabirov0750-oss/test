@@ -569,7 +569,12 @@ async def payment(uid, tariff_id, movie_id_, amount, receipt, variant_id=None, t
                 uid, payment_type, tariff_id, movie_id_, variant_id,
             )
             if existing:
-                return {"id": existing["id"], "existing": True}
+                # Kutilayotgan chekni foydalanuvchi yangisi bilan almashtira oladi.
+                await c.execute(
+                    "UPDATE payments SET receipt_file_id=$1,amount=$2 WHERE id=$3 AND status='pending'",
+                    receipt, amount, existing["id"],
+                )
+                return {"id": existing["id"], "existing": True, "replaced": True}
 
             tariff = None
             if payment_type == "tariff":
