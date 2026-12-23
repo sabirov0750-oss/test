@@ -457,12 +457,29 @@ async def choose_tariff(call, state: FSMContext, bot: Bot):
 
 @router.message(UserFlow.receipt, F.photo)
 async def receipt(msg, state: FSMContext, bot: Bot):
-    if not await gate(msg, bot): return
+    if not await gate(msg, bot):
+        return
     d = await state.get_data()
-    row = await db.payment(
-        msg.from_user.id, d.get("tariff_id"), d.get("movie_id"), d["amount"],
-        msg.photo[-1].file_id, d.get("variant_id"), d.get("tariff_snapshot"),
-    )
+    amount = d.get("amount")
+    target_ids = (d.get("tariff_id"), d.get("movie_id"), d.get("variant_id"))
+    if not isinstance(amount, int) or amount < 0 or not any(target_ids):
+        await state.clear()
+        await msg.answer("⚠️ To‘lov jarayoni eskirgan. Iltimos, xaridni qaytadan boshlang.")
+        return
+    try:
+        row = await db.payment(
+            msg.from_user.id, d.get("tariff_id"), d.get("movie_id"), amount,
+            msg.photo[-1].file_id, d.get("variant_id"), d.get("tariff_snapshot"),
+        )
+    except Exception:
+        log.exception("Chekni saqlashda xato: uid=%s", msg.from_user.id)
+        await msg.answer("⚠️ Chekni saqlab bo‘lmadi. Birozdan keyin qayta urinib ko‘ring.")
+        return
+    if row.get("existing"):
+        await state.clear()
+        await msg.answer("🕒 Bu xarid uchun chek avval yuborilgan. Admin tasdiqlashini kuting.",
+                         reply_markup=await keyboards.user_menu())
+        return
     pid = row["id"]
     caption = f"Chek #{pid}\nFoydalanuvchi: {e(msg.from_user.full_name)} (<code>{msg.from_user.id}</code>)\n{e(d.get('title'))}\nSumma: {d['amount']:,} so‘m"
     for uid in await db.payment_admins():
@@ -488,6 +505,8 @@ async def user_nav(msg, state: FSMContext):
 
 @router.callback_query(F.data.startswith("search_page:"))
 async def search_page(call: CallbackQuery, state: FSMContext, bot: Bot):
+    if not await _guard(call, bot):
+        return
     data = await state.get_data()
     q = (data.get("search_query") or "").strip()
     if not q:
