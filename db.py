@@ -80,6 +80,7 @@ ALTER TABLE payments ADD COLUMN IF NOT EXISTS tariff_title TEXT;
 ALTER TABLE payments ADD COLUMN IF NOT EXISTS tariff_days INTEGER;
 ALTER TABLE payments ADD COLUMN IF NOT EXISTS tariff_kind TEXT;
 ALTER TABLE payments ADD COLUMN IF NOT EXISTS payment_type TEXT;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS receipt_type TEXT NOT NULL DEFAULT 'photo';
 UPDATE payments SET payment_type=CASE
     WHEN tariff_id IS NOT NULL THEN 'tariff'
     WHEN variant_id IS NOT NULL THEN 'variant'
@@ -550,7 +551,7 @@ async def update_tariff(tid, **fields):
     await _run(f"UPDATE tariffs SET {sets} WHERE id=?", (*[fields[c] for c in cols], tid))
 
 
-async def payment(uid, tariff_id, movie_id_, amount, receipt, variant_id=None, tariff_snapshot=None):
+async def payment(uid, tariff_id, movie_id_, amount, receipt, variant_id=None, tariff_snapshot=None, receipt_type="photo"):
     """Chekni takroriy yuborishdan himoya qilib, tranzaksiyada yaratadi."""
     async with POOL.acquire() as c:
         async with c.transaction():
@@ -569,12 +570,12 @@ async def payment(uid, tariff_id, movie_id_, amount, receipt, variant_id=None, t
                 uid, payment_type, tariff_id, movie_id_, variant_id,
             )
             if existing:
-                # Kutilayotgan chekni foydalanuvchi yangisi bilan almashtira oladi.
+                # Eski chek xabari tugmasi endi tasdiqlashga yaramaydi:
+                # eski yozuv pending holatidan chiqariladi, yangisi yangi ID oladi.
                 await c.execute(
-                    "UPDATE payments SET receipt_file_id=$1,amount=$2 WHERE id=$3 AND status='pending'",
-                    receipt, amount, existing["id"],
+                    "UPDATE payments SET status='replaced',reviewed_at=NOW() WHERE id=$1 AND status='pending'",
+                    existing["id"],
                 )
-                return {"id": existing["id"], "existing": True, "replaced": True}
 
             tariff = None
             if payment_type == "tariff":
@@ -593,13 +594,13 @@ async def payment(uid, tariff_id, movie_id_, amount, receipt, variant_id=None, t
                         raise ValueError("Tanlangan tarif topilmadi yoki o‘chirilgan.")
             row = await c.fetchrow("""INSERT INTO payments(
                 user_id,tariff_id,movie_id,amount,receipt_file_id,variant_id,
-                tariff_title,tariff_days,tariff_kind,payment_type
-            ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id""",
+                tariff_title,tariff_days,tariff_kind,payment_type,receipt_type
+            ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id""",
                 uid, tariff_id, movie_id_, amount, receipt, variant_id,
                 tariff["title"] if tariff else None,
                 tariff["days"] if tariff else None,
-                tariff["kind"] if tariff else None, payment_type)
-            return {"id": row["id"], "existing": False}
+                tariff["kind"] if tariff else None, payment_type, receipt_type)
+            return {"id": row["id"], "existing": bool(existing), "replaced": bool(existing)}
 
 async def pending_payments(): return await _all("SELECT * FROM payments WHERE status='pending' ORDER BY id")
 async def get_payment(pid): return await _one("SELECT * FROM payments WHERE id=?", (pid,))
