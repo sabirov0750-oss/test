@@ -191,7 +191,7 @@ async def ask_code(msg, state: FSMContext):
 
 @router.message(UserFlow.code)
 async def code_input(msg, state: FSMContext, bot: Bot):
-    if msg.text == "🏠 Asosiy menyu":
+    if msg.text in ("⬅️ Orqaga", "🏠 Asosiy menyu"):
         await state.clear(); await msg.answer("🏠 Asosiy menyu", reply_markup=await keyboards.user_menu()); return
     if not await gate(msg, bot): return
     await show_code(msg, (msg.text or "").strip(), bot)
@@ -204,21 +204,36 @@ async def ask_search(msg, state: FSMContext):
     await msg.answer("🔍 Kino nomini yozing:", reply_markup=keyboards.back())
 
 
-async def do_search(msg, q, bot):
-    found = await db.search_movies(q)
+async def do_search(msg, q, bot, state=None, offset=0):
+    q = (q or "").strip()
+    if not q:
+        await msg.answer("🔎 Kino nomini yoki kalit so‘zni kiriting.")
+        return
+    if state is not None:
+        await state.update_data(search_query=q)
+    found = await db.search_movies(q, 11, offset)
     if not found:
-        await msg.answer(await texts.get("not_found"))
-    for m in found:
+        await msg.answer(await texts.get("not_found") if offset == 0 else "Boshqa natija topilmadi.")
+        return
+    for m in found[:10]:
         await card(msg, m, bot)
+    nav = []
+    if offset > 0:
+        nav.append(("⬅️ Oldingi", f"search_page:{max(0, offset - 10)}"))
+    if len(found) > 10:
+        nav.append(("Keyingi ➡️", f"search_page:{offset + 10}"))
+    if nav:
+        await msg.answer("🔎 Qidiruv natijalari", reply_markup=keyboards.ik([nav]))
 
 
 @router.message(UserFlow.search)
 async def search(msg, state: FSMContext, bot: Bot):
-    if msg.text == "🏠 Asosiy menyu":
+    if msg.text in ("⬅️ Orqaga", "🏠 Asosiy menyu"):
         await state.clear(); await msg.answer("🏠 Asosiy menyu", reply_markup=await keyboards.user_menu()); return
     if not await gate(msg, bot): return
-    await do_search(msg, (msg.text or "").strip(), bot)
+    q = (msg.text or "").strip()
     await state.clear()
+    await do_search(msg, q, bot, state)
 
 
 @router.message(Btn("new"))
@@ -238,7 +253,9 @@ async def top(msg, bot: Bot):
 
 
 @router.message(Btn("help"))
-async def help_msg(msg): await msg.answer(await texts.get("help"), reply_markup=keyboards.back())
+async def help_msg(msg, bot: Bot):
+    if not await gate(msg, bot): return
+    await msg.answer(await texts.get("help"), reply_markup=keyboards.back())
 
 
 @router.message(Btn("premium"))
@@ -283,7 +300,7 @@ async def ask_request(msg, state: FSMContext, bot: Bot):
 
 @router.message(UserFlow.request)
 async def save_request(msg, state: FSMContext, bot: Bot):
-    if msg.text == "🏠 Asosiy menyu":
+    if msg.text in ("⬅️ Orqaga", "🏠 Asosiy menyu"):
         await state.clear(); await msg.answer("🏠 Asosiy menyu", reply_markup=await keyboards.user_menu()); return
     if not await gate(msg, bot): return
     txt = (msg.text or "").strip()
@@ -469,8 +486,24 @@ async def user_nav(msg, state: FSMContext):
     await msg.answer("🏠 Asosiy menyu", reply_markup=await keyboards.user_menu())
 
 
+@router.callback_query(F.data.startswith("search_page:"))
+async def search_page(call: CallbackQuery, state: FSMContext, bot: Bot):
+    data = await state.get_data()
+    q = (data.get("search_query") or "").strip()
+    if not q:
+        await call.answer("Qidiruv muddati tugagan. Qayta qidiring.", show_alert=True)
+        return
+    try:
+        offset = max(0, int(call.data.split(":", 1)[1]))
+    except (ValueError, IndexError):
+        await call.answer("Sahifa noto‘g‘ri.", show_alert=True)
+        return
+    await do_search(call.message, q, bot, state, offset)
+    await call.answer()
+
+
 @router.message(StateFilter(None), F.text, ~F.text.startswith("/"))
-async def free_text(msg, bot: Bot):
+async def free_text(msg, bot: Bot, state: FSMContext):
     """Menyuga tegishli bo‘lmagan matn: avval kod, topilmasa nom bo‘yicha qidiruv."""
     if not await gate(msg, bot): return
     q = msg.text.strip()
@@ -478,4 +511,4 @@ async def free_text(msg, bot: Bot):
     if m:
         await show_code(msg, q, bot)
     else:
-        await do_search(msg, q, bot)
+        await do_search(msg, q, bot, state)
