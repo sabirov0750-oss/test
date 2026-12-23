@@ -18,8 +18,14 @@ class FakeConnection:
     def transaction(self):
         return FakeTransaction()
 
+    async def execute(self, query, *args):
+        self.queries.append((query, args))
+        return "SELECT 1"
+
     async def fetchrow(self, query, *args):
         self.queries.append((query, args))
+        if "SELECT id FROM payments" in query:
+            return None
         if "SELECT title,days,kind FROM tariffs" in query:
             return {"title": "Premium 30", "days": 30, "kind": "premium"}
         return {"id": 42}
