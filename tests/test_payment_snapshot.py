@@ -57,8 +57,10 @@ class PaymentSnapshotTests(unittest.IsolatedAsyncioTestCase):
         pool.connection.pending_id = 77
         with patch.object(db, "POOL", pool):
             row = await db.payment(123, 7, None, 9000, "second-receipt")
-        self.assertEqual(row, {"id": 77, "existing": True})
+        self.assertEqual(row, {"id": 77, "existing": True, "replaced": True})
         self.assertFalse(any("INSERT INTO payments" in q for q, _ in pool.connection.queries))
+        update = next((args for q, args in pool.connection.queries if "UPDATE payments SET receipt_file_id" in q), None)
+        self.assertEqual(update, ("second-receipt", 9000, 77))
 
     async def test_payment_uses_terms_captured_when_tariff_was_selected(self):
         pool = FakePool()
