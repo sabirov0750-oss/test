@@ -166,11 +166,20 @@ async def ps_name(msg: Message, state: FSMContext):
     await msg.answer("Iltimos, to‘lov tizimi raqamini kiriting (Karta yoki hisob raqami)", reply_markup=kb([B(text="⬅️ Orqaga", callback_data="ps:add")]))
 
 
+def normalize_payment_number(value):
+    """Karta raqami yoki +998... telefon hisobini bir xil xavfsiz formatga keltiradi."""
+    number = re.sub(r"[\s()\-]", "", value or "")
+    digits = number[1:] if number.startswith("+") else number
+    if not digits.isdigit() or not 8 <= len(digits) <= 24:
+        return None
+    return number
+
+
 @router.message(PaySys.number)
 async def ps_number(msg: Message, state: FSMContext):
-    number = re.sub(r"[ \-]", "", msg.text or "")
-    if not number.isdigit() or not 8 <= len(number) <= 24:
-        await msg.answer("Raqam faqat raqamlardan iborat bo‘lsin (8–24 ta)."); return
+    number = normalize_payment_number(msg.text or "")
+    if not number:
+        await msg.answer("Karta yoki telefon raqamini 8–24 raqam bilan kiriting. +998 formatiga ham ruxsat beriladi."); return
     d = await state.get_data()
     await db.add_payment_system(d["name"], number); await state.clear()
     await msg.answer(f"✅ <b>{e(d['name'])}</b> saqlandi: <code>{number}</code>")

@@ -206,7 +206,7 @@ async def add_cover(msg, state: FSMContext):
     await msg.answer("🔐 Kontent turini tanlang:", reply_markup=keyboards.paid())
 
 
-ACCESS = {"🔒 Tekin": "free", "⭐ Premium": "premium", "💎 VIP": "vip", "💰 Pullik": "paid"}
+ACCESS = {"🔒 Tekin": "free", "⭐ Premium": "premium", "💎 VIP": "vip", "💰 Pullik": "paid", "📞 Aloqada": "contact"}
 
 
 @router.message(MovieFlow.access)
@@ -406,13 +406,21 @@ async def me_value(msg, state: FSMContext):
 async def me_access(call):
     mid = call.data.rsplit(":", 1)[1]
     await call.message.answer("🔐 Yangi tur:", reply_markup=keyboards.ik(
-        [[("🔒 Tekin", f"ma:{mid}:free"), ("⭐ Premium", f"ma:{mid}:premium")], [("💎 VIP", f"ma:{mid}:vip"), ("💰 Pullik", f"ma:{mid}:paid")]]))
+        [[("🔒 Tekin", f"ma:{mid}:free"), ("⭐ Premium", f"ma:{mid}:premium")],
+         [("💎 VIP", f"ma:{mid}:vip"), ("💰 Pullik", f"ma:{mid}:paid")],
+         [("📞 Aloqada", f"ma:{mid}:contact")]]))
     await call.answer()
 
 
 @router.callback_query(F.data.startswith("ma:"), Perm("movies"))
 async def me_access_set(call, state: FSMContext):
     _, mid, access = call.data.split(":"); mid = int(mid)
+    if access not in set(ACCESS.values()):
+        await call.answer("Kontent turi noto‘g‘ri.", show_alert=True)
+        return
+    if not await db.movie_id(mid):
+        await call.answer("Kino topilmadi.", show_alert=True)
+        return
     if access == "paid":
         await state.set_state(EditMovie.value); await state.update_data(field="price", mid=mid)
         await call.message.answer("💰 Narxni so‘mda kiriting:", reply_markup=keyboards.back())
@@ -662,8 +670,12 @@ async def pending(call):
     ps = await db.pending_payments()
     if not ps: await call.message.answer("Kutilayotgan cheklar yo‘q.")
     for p in ps:
-        await call.message.answer_photo(p["receipt_file_id"], caption=f"💳 Chek #{p['id']}\nUser: {p['user_id']}\nSumma: {p['amount']:,} so‘m",
-                                        reply_markup=keyboards.pay_review(p["id"]))
+        caption = f"💳 Chek #{p['id']}\nUser: {p['user_id']}\nSumma: {p['amount']:,} so‘m"
+        markup = keyboards.pay_review(p["id"])
+        if p.get("receipt_type") == "document":
+            await call.message.answer_document(p["receipt_file_id"], caption=caption, reply_markup=markup)
+        else:
+            await call.message.answer_photo(p["receipt_file_id"], caption=caption, reply_markup=markup)
     await call.answer()
 
 

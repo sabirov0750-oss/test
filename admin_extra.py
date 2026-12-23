@@ -140,6 +140,7 @@ async def ad_action(call, state: FSMContext):
         d = await state.get_data()
         if not d.get("body"):
             await call.answer("Reklama oqimi eskirgan. «➕ Reklama qo‘shish» dan qaytadan boshlang.", show_alert=True)
+            return
         else:
             await db.add_ad(d["body"], d.get("btn"), d.get("url"), parts[2]); await state.clear()
             await call.message.answer("✅ Reklama saqlandi."); await ads_screen(call.message)

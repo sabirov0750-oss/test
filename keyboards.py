@@ -3,7 +3,7 @@ from urllib.parse import quote
 from aiogram.types import (ReplyKeyboardMarkup, KeyboardButton, InlineKeyboardMarkup,
                            InlineKeyboardButton, WebAppInfo)
 import db, texts
-from config import WEBAPP_URL
+from config import WEBAPP_URL, OWNER_ID
 
 
 def rk(rows, resize=True, one_time=False):
@@ -109,7 +109,7 @@ def genre(names):
     return rk(rows)
 
 
-def paid(): return rk([["🔒 Tekin", "⭐ Premium"], ["💎 VIP", "💰 Pullik"], ["❌ Bekor qilish"]])
+def paid(): return rk([["🔒 Tekin", "⭐ Premium"], ["💎 VIP", "💰 Pullik"], ["📞 Aloqada"], ["❌ Bekor qilish"]])
 def pay_review(pid): return ik([[("✅ Tasdiqlash", f"pay:ok:{pid}"), ("❌ Rad etish", f"pay:no:{pid}")]])
 def user_back(): return back()
 
@@ -130,6 +130,9 @@ def movie_card(m, ok, kind, bot_username, channel_url=None, share_on=True):
         rows.append([InlineKeyboardButton(text="▶️ Ko‘rish", callback_data=f"watch:{m['id']}")])
     elif kind == "paid":
         rows.append([InlineKeyboardButton(text=f"💳 Sotib olish — {m.get('price', 0):,} so‘m", callback_data=f"buy_movie:{m['id']}")])
+    elif kind == "contact":
+        if OWNER_ID:
+            rows.append([InlineKeyboardButton(text="📞 Admin bilan bog‘lanish", url=f"tg://user?id={OWNER_ID}")])
     else:
         rows.append([InlineKeyboardButton(text="⭐ Tarif tanlash", callback_data="tariffs")])
     if share_on:

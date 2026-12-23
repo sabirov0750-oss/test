@@ -80,6 +80,7 @@ ALTER TABLE payments ADD COLUMN IF NOT EXISTS tariff_title TEXT;
 ALTER TABLE payments ADD COLUMN IF NOT EXISTS tariff_days INTEGER;
 ALTER TABLE payments ADD COLUMN IF NOT EXISTS tariff_kind TEXT;
 ALTER TABLE payments ADD COLUMN IF NOT EXISTS payment_type TEXT;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS receipt_type TEXT NOT NULL DEFAULT 'photo';
 UPDATE payments SET payment_type=CASE
     WHEN tariff_id IS NOT NULL THEN 'tariff'
     WHEN variant_id IS NOT NULL THEN 'variant'
@@ -144,9 +145,14 @@ CREATE INDEX IF NOT EXISTS idx_movies_code ON movies(code);
 CREATE INDEX IF NOT EXISTS idx_movies_title ON movies(title);
 CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status);
 CREATE INDEX IF NOT EXISTS idx_users_created ON users(created_at);
+CREATE INDEX IF NOT EXISTS idx_users_last_seen ON users(last_seen);
 CREATE INDEX IF NOT EXISTS idx_views_movie ON views(movie_id);
 CREATE INDEX IF NOT EXISTS idx_parts_movie ON movie_parts(movie_id, part_no);
 CREATE INDEX IF NOT EXISTS idx_variants_movie ON movie_variants(movie_id);
+CREATE INDEX IF NOT EXISTS idx_payments_pending_user
+    ON payments(user_id,payment_type,tariff_id,movie_id,variant_id) WHERE status='pending';
+CREATE INDEX IF NOT EXISTS idx_scheduled_posts_due
+    ON scheduled_posts(run_at,next_attempt_at,id) WHERE done=FALSE AND attempts<8;
 """
 
 DEFAULT_GENRES = ["Jangari", "Komediya", "Drama", "Melodrama", "Qo‘rqinchli", "Fantastika", "Sarguzasht",
@@ -320,6 +326,11 @@ async def add_user(uid, username, name, ref=None):
 
 
 async def get_user(uid): return await _one("SELECT * FROM users WHERE user_id=?", (uid,))
+
+
+async def touch_user(uid):
+    """Oxirgi faollik vaqtini yangilaydi; statistikadagi 30 kunlik faol foydalanuvchi to‘g‘ri hisoblanadi."""
+    return await _one("UPDATE users SET last_seen=NOW() WHERE user_id=? RETURNING *", (uid,))
 async def all_users(): return await _all("SELECT user_id FROM users WHERE is_banned=FALSE")
 async def ban(uid, reason): await _run("UPDATE users SET is_banned=TRUE,ban_reason=? WHERE user_id=?", (reason, uid))
 async def unban(uid): await _run("UPDATE users SET is_banned=FALSE,ban_reason=NULL WHERE user_id=?", (uid,))
@@ -366,8 +377,20 @@ async def movie_id(mid): return await _one("SELECT * FROM movies WHERE id=?", (m
 
 
 async def search_movies(q, limit=10, offset=0):
-    return await _all("SELECT * FROM movies WHERE COALESCE(title,'') ILIKE ? OR COALESCE(genre,'') ILIKE ? ORDER BY id DESC LIMIT ? OFFSET ?",
-                      (f"%{q}%", f"%{q}%", limit, offset))
+    """Nom/janr bo‘yicha literal qidiruv; wildcard belgilar SQL patternga aylanmaydi."""
+    q = (q or "").strip()[:60]
+    if not q:
+        return []
+    limit = min(max(int(limit), 1), 50)
+    offset = max(int(offset), 0)
+    return await _all(
+        """SELECT * FROM movies
+           WHERE POSITION(LOWER(?) IN LOWER(code)) > 0
+              OR POSITION(LOWER(?) IN LOWER(COALESCE(title,''))) > 0
+              OR POSITION(LOWER(?) IN LOWER(COALESCE(genre,''))) > 0
+           ORDER BY id DESC LIMIT ? OFFSET ?""",
+        (q, q, q, limit, offset),
+    )
 
 
 async def movie_list(limit=20, offset=0): return await _all("SELECT * FROM movies ORDER BY id DESC LIMIT ? OFFSET ?", (limit, offset))
@@ -528,38 +551,56 @@ async def update_tariff(tid, **fields):
     await _run(f"UPDATE tariffs SET {sets} WHERE id=?", (*[fields[c] for c in cols], tid))
 
 
-async def payment(uid, tariff_id, movie_id_, amount, receipt, variant_id=None, tariff_snapshot=None):
-    """To‘lov yaratilgan paytdagi tarif shartlarini chek bilan birga saqlaydi."""
+async def payment(uid, tariff_id, movie_id_, amount, receipt, variant_id=None, tariff_snapshot=None, receipt_type="photo"):
+    """Chekni takroriy yuborishdan himoya qilib, tranzaksiyada yaratadi."""
     async with POOL.acquire() as c:
         async with c.transaction():
-            tariff = None
+            # Bitta foydalanuvchining chek yuborishlari ketma-ket bajariladi.
+            await c.execute("SELECT pg_advisory_xact_lock($1::bigint)", int(uid))
             payment_type = "tariff" if tariff_id else "variant" if variant_id else "movie" if movie_id_ else "unknown"
+            if payment_type == "unknown":
+                raise ValueError("To‘lov turi aniqlanmadi.")
+            existing = await c.fetchrow(
+                """SELECT id FROM payments
+                   WHERE user_id=$1 AND status='pending' AND payment_type=$2
+                     AND tariff_id IS NOT DISTINCT FROM $3
+                     AND movie_id IS NOT DISTINCT FROM $4
+                     AND variant_id IS NOT DISTINCT FROM $5
+                   ORDER BY id DESC LIMIT 1 FOR UPDATE""",
+                uid, payment_type, tariff_id, movie_id_, variant_id,
+            )
+            if existing:
+                # Eski chek xabari tugmasi endi tasdiqlashga yaramaydi:
+                # eski yozuv pending holatidan chiqariladi, yangisi yangi ID oladi.
+                await c.execute(
+                    "UPDATE payments SET status='replaced',reviewed_at=NOW() WHERE id=$1 AND status='pending'",
+                    existing["id"],
+                )
+
+            tariff = None
             if payment_type == "tariff":
                 if tariff_snapshot:
-                    # Foydalanuvchi tarifni tanlagan paytdagi shartlar FSM'dan olinadi.
                     tariff = {
                         "title": tariff_snapshot["title"],
                         "days": int(tariff_snapshot["days"]),
                         "kind": tariff_snapshot["kind"],
                     }
                 else:
-                    # Eski chaqiruvlar uchun moslik.
                     tariff = await c.fetchrow(
-                        "SELECT title,days,kind FROM tariffs WHERE id=$1 FOR SHARE", tariff_id
+                        "SELECT title,days,kind FROM tariffs WHERE id=$1 AND active=TRUE FOR SHARE",
+                        tariff_id,
                     )
                     if not tariff:
                         raise ValueError("Tanlangan tarif topilmadi yoki o‘chirilgan.")
             row = await c.fetchrow("""INSERT INTO payments(
                 user_id,tariff_id,movie_id,amount,receipt_file_id,variant_id,
-                tariff_title,tariff_days,tariff_kind,payment_type
-            ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id""",
+                tariff_title,tariff_days,tariff_kind,payment_type,receipt_type
+            ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id""",
                 uid, tariff_id, movie_id_, amount, receipt, variant_id,
                 tariff["title"] if tariff else None,
                 tariff["days"] if tariff else None,
-                tariff["kind"] if tariff else None, payment_type)
-            # Caller чек ID ва boshqa ustunlarni dict ko‘rinishida kutadi.
-            return dict(row)
-
+                tariff["kind"] if tariff else None, payment_type, receipt_type)
+            return {"id": row["id"], "existing": bool(existing), "replaced": bool(existing)}
 
 async def pending_payments(): return await _all("SELECT * FROM payments WHERE status='pending' ORDER BY id")
 async def get_payment(pid): return await _one("SELECT * FROM payments WHERE id=?", (pid,))

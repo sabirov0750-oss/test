@@ -27,7 +27,7 @@ class WebSecurityTests(unittest.IsolatedAsyncioTestCase):
     async def test_banned_user_cannot_use_web_catalog(self):
         request = Request({"bot": SimpleNamespace()})
         with patch.object(web, "verify_init", return_value=123), \
-             patch.object(db, "get_user", new=AsyncMock(return_value={"is_banned": True})):
+             patch.object(db, "touch_user", new=AsyncMock(return_value={"is_banned": True})):
             response = await web.api_movies(request)
         self.assertEqual(response.status, 403)
         self.assertIn(b"banned", response.body)
@@ -52,6 +52,7 @@ class ReminderTests(unittest.IsolatedAsyncioTestCase):
         bot = SimpleNamespace(send_message=AsyncMock())
         with patch.object(db, "get_setting", new=AsyncMock(return_value="1")), \
              patch.object(db, "_all", new=AsyncMock(side_effect=[[row], []])), \
+             patch.object(db, "_one", new=AsyncMock(side_effect=[{"user_id": 77}, None])), \
              patch.object(db, "_run", new=AsyncMock()):
             await scheduler.expire_and_remind(bot)
         bot.send_message.assert_awaited_once()
