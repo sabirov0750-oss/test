@@ -415,6 +415,12 @@ async def me_access(call):
 @router.callback_query(F.data.startswith("ma:"), Perm("movies"))
 async def me_access_set(call, state: FSMContext):
     _, mid, access = call.data.split(":"); mid = int(mid)
+    if access not in set(ACCESS.values()):
+        await call.answer("Kontent turi noto‘g‘ri.", show_alert=True)
+        return
+    if not await db.movie_id(mid):
+        await call.answer("Kino topilmadi.", show_alert=True)
+        return
     if access == "paid":
         await state.set_state(EditMovie.value); await state.update_data(field="price", mid=mid)
         await call.message.answer("💰 Narxni so‘mda kiriting:", reply_markup=keyboards.back())
