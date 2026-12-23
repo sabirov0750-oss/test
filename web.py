@@ -79,18 +79,31 @@ load('');
 
 
 def verify_init(init_data):
-    """Telegram WebApp initData imzosini tekshiradi; user id qaytaradi."""
+    """Telegram WebApp initData imzosini va yangiligini tekshiradi; user id qaytaradi."""
     try:
-        pairs = dict(parse_qsl(init_data, keep_blank_values=True))
-        h = pairs.pop("hash")
+        if not BOT_TOKEN or not init_data or len(init_data) > 4096:
+            return None
+        items = parse_qsl(init_data, keep_blank_values=True, strict_parsing=True)
+        # Takroriy kalitlar imzo tekshiruvini chalkashtirishi mumkin — rad etamiz.
+        if len({k for k, _ in items}) != len(items):
+            return None
+        pairs = dict(items)
+        received_hash = pairs.pop("hash", None)
+        auth_date = int(pairs.get("auth_date", "0"))
+        now = int(time.time())
+        # WebApp sahifasi uzoq ochiq qolishi mumkin; 6 soatlik amal muddati,
+        # kelajakdagi timestamp uchun esa 60 soniyalik soat farqi ruxsat etiladi.
+        if not received_hash or auth_date <= 0 or auth_date > now + 60 or now - auth_date > 6 * 60 * 60:
+            return None
         check = "\n".join(f"{k}={v}" for k, v in sorted(pairs.items()))
         secret = hmac.new(b"WebAppData", BOT_TOKEN.encode(), hashlib.sha256).digest()
-        if not hmac.compare_digest(hmac.new(secret, check.encode(), hashlib.sha256).hexdigest(), h):
+        expected_hash = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(expected_hash, received_hash):
             return None
-        if time.time() - int(pairs.get("auth_date", "0")) > 86400:
-            return None
-        return int(json.loads(pairs["user"])["id"])
-    except Exception:
+        user = json.loads(pairs["user"])
+        uid = int(user["id"])
+        return uid if uid > 0 else None
+    except (KeyError, TypeError, ValueError, json.JSONDecodeError):
         return None
 
 
