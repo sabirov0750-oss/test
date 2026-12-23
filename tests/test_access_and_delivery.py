@@ -13,6 +13,14 @@ class JoinRequestTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("status='pending'", query.await_args.args[0])
 
 
+class ContactAccessTests(unittest.IsolatedAsyncioTestCase):
+    async def test_contact_only_movie_is_not_unlocked_by_premium_toggle(self):
+        with patch.object(user.db, "is_admin", new=AsyncMock(return_value=False)):
+            allowed, kind = await user.check_access(123, {"id": 9, "access_type": "contact"})
+        self.assertFalse(allowed)
+        self.assertEqual(kind, "contact")
+
+
 class DeliveryTests(unittest.IsolatedAsyncioTestCase):
     async def test_partial_delivery_is_not_reported_as_success(self):
         movie = {"id": 7, "video_file_id": "main-video"}
