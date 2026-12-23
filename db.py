@@ -144,9 +144,14 @@ CREATE INDEX IF NOT EXISTS idx_movies_code ON movies(code);
 CREATE INDEX IF NOT EXISTS idx_movies_title ON movies(title);
 CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status);
 CREATE INDEX IF NOT EXISTS idx_users_created ON users(created_at);
+CREATE INDEX IF NOT EXISTS idx_users_last_seen ON users(last_seen);
 CREATE INDEX IF NOT EXISTS idx_views_movie ON views(movie_id);
 CREATE INDEX IF NOT EXISTS idx_parts_movie ON movie_parts(movie_id, part_no);
 CREATE INDEX IF NOT EXISTS idx_variants_movie ON movie_variants(movie_id);
+CREATE INDEX IF NOT EXISTS idx_payments_pending_user
+    ON payments(user_id,payment_type,tariff_id,movie_id,variant_id) WHERE status='pending';
+CREATE INDEX IF NOT EXISTS idx_scheduled_posts_due
+    ON scheduled_posts(run_at,next_attempt_at,id) WHERE done=FALSE AND attempts<8;
 """
 
 DEFAULT_GENRES = ["Jangari", "Komediya", "Drama", "Melodrama", "Qo‘rqinchli", "Fantastika", "Sarguzasht",
