@@ -118,6 +118,7 @@ async def api_movies(request):
     uid = verify_init(request.headers.get("X-Init-Data", ""))
     if not uid:
         return web.json_response({"error": "auth"}, status=401)
+    await db.touch_user(uid)
     user = await db.get_user(uid)
     if user and user.get("is_banned"):
         return web.json_response({"error": "banned"}, status=403)
