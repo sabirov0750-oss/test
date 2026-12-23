@@ -206,7 +206,7 @@ async def add_cover(msg, state: FSMContext):
     await msg.answer("🔐 Kontent turini tanlang:", reply_markup=keyboards.paid())
 
 
-ACCESS = {"🔒 Tekin": "free", "⭐ Premium": "premium", "💎 VIP": "vip", "💰 Pullik": "paid"}
+ACCESS = {"🔒 Tekin": "free", "⭐ Premium": "premium", "💎 VIP": "vip", "💰 Pullik": "paid", "📞 Aloqada": "contact"}
 
 
 @router.message(MovieFlow.access)
