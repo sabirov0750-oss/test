@@ -58,6 +58,8 @@ async def expire_and_remind(bot):
            vip_until=CASE WHEN u.vip_until<=NOW() THEN NULL ELSE u.vip_until END
       FROM due
      WHERE u.user_id=due.user_id
+       AND ((u.tariff_until IS NOT NULL AND u.tariff_until<=NOW())
+         OR (u.vip_until IS NOT NULL AND u.vip_until<=NOW()))
     RETURNING u.user_id,due.premium_expired,due.vip_expired""")
     for row in expired:
         kinds = []
