@@ -449,7 +449,18 @@ async def buy_variant(call, state: FSMContext, bot: Bot):
 async def choose_tariff(call, state: FSMContext, bot: Bot):
     if not await _guard(call, bot): return
     t = await db.tariff(int(call.data.split(":")[1]))
-    if not t or not t["active"]: await call.answer("Tarif topilmadi.", show_alert=True); return
+    if not t or not t["active"]:
+        await call.answer("Tarif topilmadi.", show_alert=True)
+        return
+    if int(t["price"]) == 0:
+        await db.activate_tariff(call.from_user.id, int(t["days"]), t["kind"])
+        await state.clear()
+        await call.message.answer(
+            f"✅ {e(t['title'])} tarifi bepul faollashtirildi ({t['days']} kun).",
+            reply_markup=await keyboards.user_menu(),
+        )
+        await call.answer("Tarif faollashtirildi")
+        return
     await start_payment(
         call, state, t["title"], t["price"], tariff_id=t["id"],
         tariff_snapshot={"title": t["title"], "days": t["days"], "kind": t["kind"]},
