@@ -59,8 +59,8 @@ async def send_ad(bot, uid, placement):
         pass
 
 
-async def card(msg, m, bot):
-    uid = msg.from_user.id
+async def card(msg, m, bot, uid=None):
+    uid = uid or msg.from_user.id
     ok, kind = await check_access(uid, m)
     ps = await db.parts(m["id"])
     vs = await db.variants(m["id"])
@@ -200,11 +200,12 @@ async def code_input(msg, state: FSMContext, bot: Bot):
 
 @router.message(Btn("search"))
 async def ask_search(msg, state: FSMContext):
+    await state.clear()
     await state.set_state(UserFlow.search)
     await msg.answer("🔍 Kino nomini yozing:", reply_markup=keyboards.back())
 
 
-async def do_search(msg, q, bot, state=None, offset=0):
+async def do_search(msg, q, bot, state=None, offset=0, uid=None):
     q = (q or "").strip()
     if not q:
         await msg.answer("🔎 Kino nomini yoki kalit so‘zni kiriting.")
@@ -216,7 +217,7 @@ async def do_search(msg, q, bot, state=None, offset=0):
         await msg.answer(await texts.get("not_found") if offset == 0 else "Boshqa natija topilmadi.")
         return
     for m in found[:10]:
-        await card(msg, m, bot)
+        await card(msg, m, bot, uid=uid)
     nav = []
     if offset > 0:
         nav.append(("⬅️ Oldingi", f"search_page:{max(0, offset - 10)}"))
@@ -517,7 +518,7 @@ async def search_page(call: CallbackQuery, state: FSMContext, bot: Bot):
     except (ValueError, IndexError):
         await call.answer("Sahifa noto‘g‘ri.", show_alert=True)
         return
-    await do_search(call.message, q, bot, state, offset)
+    await do_search(call.message, q, bot, state, offset, uid=call.from_user.id)
     await call.answer()
 
 
