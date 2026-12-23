@@ -291,7 +291,7 @@ async def profile(msg, bot: Bot):
             f"👥 Taklif qilinganlar: {n}\n🔗 Referal: https://t.me/{me.username}?start=ref_{msg.from_user.id}")
     pchat = await db.get_setting("premium_chat", "")
     if pchat and await db.has_premium(msg.from_user.id):
-        text += f"\n\n🔐 Premium kanal/guruh: {pchat}"
+        text += f"\n\n🔐 Premium kanal/guruh: {e(pchat)}"
     await msg.answer(text, reply_markup=keyboards.back(), disable_web_page_preview=True)
 
 
