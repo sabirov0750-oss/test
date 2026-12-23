@@ -44,11 +44,15 @@ async def main():
                 await task
             except asyncio.CancelledError:
                 pass
-        if runner:
-            await runner.cleanup()
-        await db.close()
-        if bot:
-            await bot.session.close()
+        try:
+            if runner:
+                await runner.cleanup()
+        finally:
+            try:
+                await db.close()
+            finally:
+                if bot:
+                    await bot.session.close()
 
 
 if __name__ == "__main__":
