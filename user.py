@@ -38,6 +38,8 @@ async def check_access(uid, m, v=None):
     if access == "paid":
         ok = await db.has_movie_access(uid, m["id"]) or (v is not None and await db.has_variant_access(uid, v["id"]))
         return ok, "paid"
+    if access == "contact":
+        return False, "contact"
     if await db.get_setting("premium_on", "1") != "1":
         return True, access          # Premium tizimi o‘chirilgan: hamma ochiq
     p, vip = await db.sub_state(uid)
@@ -75,6 +77,7 @@ async def card(msg, m, bot, uid=None):
     if ps: lines.append(f"📺 Qismlar: <b>{len(ps) + (1 if (m.get('video_file_id') or m.get('source_message_id')) else 0)} ta</b>")
     if vs: lines.append(f"🎚 Variantlar: <b>{len(vs)} ta</b> (til / sifat)")
     lines.append("🆓 <b>Bepul</b>" if access == "free" else
+                 "📞 <b>Admin bilan kelishiladi</b>" if access == "contact" else
                  "💎 <b>Pullik kontent</b>" + (f" — {m.get('price', 0):,} so‘m" if access == "paid" else f" ({access.upper()})"))
     if m.get("description"): lines.append(f"\n📝 <i>{e(m['description'][:600])}</i>")
     me = await bot.me()
@@ -279,7 +282,7 @@ async def tariffs_cb(call, bot: Bot):
 @router.message(Btn("profile"))
 async def profile(msg, bot: Bot):
     if not await gate(msg, bot): return
-    u = await db.get_user(msg.from_user.id)
+    u = await db.touch_user(msg.from_user.id)
     me = await bot.me()
     n = await db.referral_count(msg.from_user.id)
     text = (f"👤 <b>Profil</b>\n🆔 ID: <code>{msg.from_user.id}</code>\n"
@@ -315,8 +318,7 @@ async def save_request(msg, state: FSMContext, bot: Bot):
 # ───────── obuna tekshiruvi ─────────
 @router.callback_query(F.data == "sub:check")
 async def sub_check(call, bot: Bot):
-    await db.touch_user(call.from_user.id)
-    u = await db.get_user(call.from_user.id)
+    u = await db.touch_user(call.from_user.id)
     if u and u.get("is_banned"):
         await call.answer("Hisobingiz bloklangan.", show_alert=True); return
     if await db.is_admin(call.from_user.id) or await check_subscription(bot, call.from_user.id):
@@ -347,8 +349,7 @@ async def on_join_request(req: ChatJoinRequest):
 # ───────── ko‘rish ─────────
 async def _guard(call, bot):
     uid = call.from_user.id
-    await db.touch_user(uid)
-    u = await db.get_user(uid)
+    u = await db.touch_user(uid)
     if u and u.get("is_banned"):
         await call.answer("Hisobingiz bloklangan.", show_alert=True); return False
     if not await db.is_admin(uid) and not await check_subscription(bot, uid):
@@ -361,7 +362,15 @@ async def serve(call, bot, m, v=None):
     uid = call.from_user.id
     ok, kind = await check_access(uid, m, v)
     if not ok:
-        if kind == "paid":
+        if kind == "contact":
+            if OWNER_ID:
+                markup = InlineKeyboardMarkup(inline_keyboard=[[
+                    InlineKeyboardButton(text="📞 Admin bilan bog‘lanish", url=f"tg://user?id={OWNER_ID}")
+                ]])
+                await call.message.answer("📞 Bu kino admin bilan kelishilgan holda beriladi.", reply_markup=markup)
+            else:
+                await call.message.answer("📞 Bu kino bo‘yicha admin bilan bog‘laning.")
+        elif kind == "paid":
             item = v or m
             cb = f"buy_variant:{v['id']}" if v else f"buy_movie:{m['id']}"
             await call.message.answer(f"💰 Bu kontent pullik. Narxi: <b>{item.get('price', 0):,} so‘m</b>.",
