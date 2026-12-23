@@ -151,7 +151,8 @@ async def show_code(msg, code, bot):
     if not await db.variants(m["id"]):
         allowed, kind = await check_access(msg.from_user.id, m)
         if allowed:
-            protect = kind != "admin" and (m.get("access_type") not in (None, "free") or
+            access_type = m.get("access_type") or ("premium" if m.get("is_paid") else "free")
+            protect = kind != "admin" and (access_type != "free" or
                                             await db.get_setting("share_on", "1") != "1")
             if not await deliver(bot, msg.from_user.id, m, protect):
                 await msg.answer("Bu kinoga hali video biriktirilmagan yoki Telegram manbasidan yuborib bo‘lmadi.")
