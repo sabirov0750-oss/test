@@ -20,7 +20,8 @@ Kino kanali: botda `/setchannel @kanal` (yopiq kanal: `/setchannel -100... https
 - `scheduler.py` — muddat tugashi, eslatma, rejalashtirilgan postlar
 
 ## Imkoniyatlar
-Kod/nom qidiruv, serial qismlari, til/sifat variantlari (alohida pullik xarid), free/premium/vip/pullik,
+Kod/nom qidiruv (sahifalash bilan), serial qismlari, til/sifat variantlari (alohida pullik xarid),
+free/premium/vip/pullik va admin bilan kelishiladigan “Aloqada” kontenti,
 chek bilan to‘lov (tranzaksion tasdiq), admin ruxsatlari (granular), majburiy obuna (kanal, so‘rovli havola,
 tashqi havola, bot), broadcast, kanalga post (hozir/rejalashtirilgan), reklama, matn va tugma nomlarini tahrirlash,
 referal mukofoti, WebApp katalog (initData tekshiruvi bilan), Web Panel (sessiya tokeni bilan).
