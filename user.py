@@ -17,8 +17,7 @@ router = Router()
 # ───────── yordamchilar ─────────
 async def gate(msg, bot):
     uid = msg.from_user.id
-    await db.touch_user(uid)
-    u = await db.get_user(uid)
+    u = await db.touch_user(uid)
     if u and u.get("is_banned"):
         await msg.answer("⛔ Hisobingiz vaqtincha bloklangan.")
         return False
@@ -267,8 +266,7 @@ async def premium(msg, bot: Bot):
 
 @router.callback_query(F.data == "tariffs")
 async def tariffs_cb(call, bot: Bot):
-    await db.touch_user(call.from_user.id)
-    u = await db.get_user(call.from_user.id)
+    u = await db.touch_user(call.from_user.id)
     if u and u.get("is_banned"):
         await call.answer("Hisobingiz bloklangan.", show_alert=True); return
     if not await db.is_admin(call.from_user.id) and not await check_subscription(bot, call.from_user.id):
