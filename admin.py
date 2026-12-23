@@ -406,7 +406,9 @@ async def me_value(msg, state: FSMContext):
 async def me_access(call):
     mid = call.data.rsplit(":", 1)[1]
     await call.message.answer("🔐 Yangi tur:", reply_markup=keyboards.ik(
-        [[("🔒 Tekin", f"ma:{mid}:free"), ("⭐ Premium", f"ma:{mid}:premium")], [("💎 VIP", f"ma:{mid}:vip"), ("💰 Pullik", f"ma:{mid}:paid")]]))
+        [[("🔒 Tekin", f"ma:{mid}:free"), ("⭐ Premium", f"ma:{mid}:premium")],
+         [("💎 VIP", f"ma:{mid}:vip"), ("💰 Pullik", f"ma:{mid}:paid")],
+         [("📞 Aloqada", f"ma:{mid}:contact")]]))
     await call.answer()
 
 
