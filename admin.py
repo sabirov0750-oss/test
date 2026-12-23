@@ -670,8 +670,12 @@ async def pending(call):
     ps = await db.pending_payments()
     if not ps: await call.message.answer("Kutilayotgan cheklar yo‘q.")
     for p in ps:
-        await call.message.answer_photo(p["receipt_file_id"], caption=f"💳 Chek #{p['id']}\nUser: {p['user_id']}\nSumma: {p['amount']:,} so‘m",
-                                        reply_markup=keyboards.pay_review(p["id"]))
+        caption = f"💳 Chek #{p['id']}\nUser: {p['user_id']}\nSumma: {p['amount']:,} so‘m"
+        markup = keyboards.pay_review(p["id"])
+        if p.get("receipt_type") == "document":
+            await call.message.answer_document(p["receipt_file_id"], caption=caption, reply_markup=markup)
+        else:
+            await call.message.answer_photo(p["receipt_file_id"], caption=caption, reply_markup=markup)
     await call.answer()
 
 
