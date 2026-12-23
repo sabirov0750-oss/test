@@ -152,10 +152,10 @@ async def show_code(msg, code, bot):
 async def send_tariffs(msg):
     ts = await db.tariffs()
     if not ts:
-        await msg.answer("Hozircha tariflar mavjud emas.")
+        await msg.answer("Hozircha tariflar mavjud emas.", reply_markup=keyboards.back())
         return
     rows = [[(f"{'💎' if t['kind'] == 'vip' else '⭐'} {t['title']} — {t['days']} kun / {t['price']:,} so‘m", f"tariff:{t['id']}")] for t in ts]
-    rows.append([("🏠 Asosiy menyu", "home")])
+    rows.append([("⬅️ Orqaga", "home"), ("🏠 Asosiy menyu", "home")])
     await msg.answer("⭐ Premium yoki VIP tarifini tanlang:", reply_markup=keyboards.ik(rows))
 
 
@@ -211,13 +211,14 @@ async def ask_search(msg, state: FSMContext):
 async def do_search(msg, q, bot, state=None, offset=0, uid=None):
     q = (q or "").strip()
     if not q:
-        await msg.answer("🔎 Kino nomini yoki kalit so‘zni kiriting.")
+        await msg.answer("🔎 Kino nomini yoki kalit so‘zni kiriting.", reply_markup=keyboards.back())
         return
     if state is not None:
         await state.update_data(search_query=q)
     found = await db.search_movies(q, 11, offset)
     if not found:
-        await msg.answer(await texts.get("not_found") if offset == 0 else "Boshqa natija topilmadi.")
+        await msg.answer(await texts.get("not_found") if offset == 0 else "Boshqa natija topilmadi.",
+                         reply_markup=keyboards.back())
         return
     for m in found[:10]:
         await card(msg, m, bot, uid=uid)
@@ -226,8 +227,9 @@ async def do_search(msg, q, bot, state=None, offset=0, uid=None):
         nav.append(("⬅️ Oldingi", f"search_page:{max(0, offset - 10)}"))
     if len(found) > 10:
         nav.append(("Keyingi ➡️", f"search_page:{offset + 10}"))
-    if nav:
-        await msg.answer("🔎 Qidiruv natijalari", reply_markup=keyboards.ik([nav]))
+    nav.append(("⬅️ Orqaga", "home"))
+    nav.append(("🏠 Asosiy menyu", "home"))
+    await msg.answer("🔎 Qidiruv natijalari", reply_markup=keyboards.ik([nav]))
 
 
 @router.message(UserFlow.search)
@@ -244,16 +246,22 @@ async def search(msg, state: FSMContext, bot: Bot):
 async def newest(msg, bot: Bot):
     if not await gate(msg, bot): return
     rows = await db.new_movies()
-    if not rows: await msg.answer("Hozircha yangi kinolar yo‘q.")
+    if not rows:
+        await msg.answer("Hozircha yangi kinolar yo‘q.", reply_markup=keyboards.back())
+        return
     for m in rows: await card(msg, m, bot)
+    await msg.answer("🆕 Yangi kinolar", reply_markup=keyboards.back())
 
 
 @router.message(Btn("top"))
 async def top(msg, bot: Bot):
     if not await gate(msg, bot): return
     rows = await db.top_movies()
-    if not rows: await msg.answer("Hozircha statistika yo‘q.")
+    if not rows:
+        await msg.answer("Hozircha statistika yo‘q.", reply_markup=keyboards.back())
+        return
     for m in rows: await card(msg, m, bot)
+    await msg.answer("🔥 Top kinolar", reply_markup=keyboards.back())
 
 
 @router.message(Btn("help"))
@@ -478,7 +486,7 @@ async def choose_tariff(call, state: FSMContext, bot: Bot):
     )
 
 
-@router.message(UserFlow.receipt, F.photo)
+@router.message(UserFlow.receipt, F.photo | F.document)
 async def receipt(msg, state: FSMContext, bot: Bot):
     if not await gate(msg, bot):
         return
@@ -489,25 +497,35 @@ async def receipt(msg, state: FSMContext, bot: Bot):
         await state.clear()
         await msg.answer("⚠️ To‘lov jarayoni eskirgan. Iltimos, xaridni qaytadan boshlang.")
         return
+    is_photo = bool(msg.photo)
+    file_id = msg.photo[-1].file_id if is_photo else msg.document.file_id
+    if not is_photo:
+        mime = (msg.document.mime_type or "").lower()
+        if mime not in ("application/pdf", "image/jpeg", "image/png", "image/webp"):
+            await msg.answer("📎 Chekni rasm yoki PDF fayl sifatida yuboring.")
+            return
+        if msg.document.file_size and msg.document.file_size > 10 * 1024 * 1024:
+            await msg.answer("⚠️ Chek hajmi 10 MB dan oshmasin.")
+            return
     try:
         row = await db.payment(
             msg.from_user.id, d.get("tariff_id"), d.get("movie_id"), amount,
-            msg.photo[-1].file_id, d.get("variant_id"), d.get("tariff_snapshot"),
+            file_id, d.get("variant_id"), d.get("tariff_snapshot"),
         )
     except Exception:
         log.exception("Chekni saqlashda xato: uid=%s", msg.from_user.id)
         await msg.answer("⚠️ Chekni saqlab bo‘lmadi. Birozdan keyin qayta urinib ko‘ring.")
         return
-    if row.get("existing"):
-        await state.clear()
-        await msg.answer("🕒 Bu xarid uchun chek avval yuborilgan. Admin tasdiqlashini kuting.",
-                         reply_markup=await keyboards.user_menu())
-        return
     pid = row["id"]
-    caption = f"Chek #{pid}\nFoydalanuvchi: {e(msg.from_user.full_name)} (<code>{msg.from_user.id}</code>)\n{e(d.get('title'))}\nSumma: {d['amount']:,} so‘m"
-    for uid in await db.payment_admins():
-        try: await bot.send_photo(uid, msg.photo[-1].file_id, caption=caption, reply_markup=keyboards.pay_review(pid))
-        except Exception: pass
+    caption = f"{'🔁 Yangilangan chek' if row.get('replaced') else '🧾 Yangi chek'} #{pid}\nFoydalanuvchi: {e(msg.from_user.full_name)} (<code>{msg.from_user.id}</code>)\n{e(d.get('title'))}\nSumma: {amount:,} so‘m"
+    for admin_uid in await db.payment_admins():
+        try:
+            if is_photo:
+                await bot.send_photo(admin_uid, file_id, caption=caption, reply_markup=keyboards.pay_review(pid))
+            else:
+                await bot.send_document(admin_uid, file_id, caption=caption, reply_markup=keyboards.pay_review(pid))
+        except Exception:
+            log.exception("Admin chek xabari yuborilmadi: admin=%s payment=%s", admin_uid, pid)
     await msg.answer("✅ Chek qabul qilindi. Admin tasdiqlashini kuting.", reply_markup=await keyboards.user_menu())
     await state.clear()
 
@@ -516,7 +534,7 @@ async def receipt(msg, state: FSMContext, bot: Bot):
 async def receipt_not_photo(msg, state: FSMContext):
     if msg.text in ("⬅️ Orqaga", "🏠 Asosiy menyu"):
         await state.clear(); await msg.answer("🏠 Asosiy menyu", reply_markup=await keyboards.user_menu()); return
-    await msg.answer("📸 Iltimos, to‘lov chekini <b>rasm</b> sifatida yuboring.")
+    await msg.answer("📸 Chekni rasm yoki PDF fayl sifatida yuboring.")
 
 
 # ───────── navigatsiya va umumiy matn ─────────
