@@ -17,6 +17,7 @@ router = Router()
 # ───────── yordamchilar ─────────
 async def gate(msg, bot):
     uid = msg.from_user.id
+    await db.touch_user(uid)
     u = await db.get_user(uid)
     if u and u.get("is_banned"):
         await msg.answer("⛔ Hisobingiz vaqtincha bloklangan.")
@@ -266,6 +267,7 @@ async def premium(msg, bot: Bot):
 
 @router.callback_query(F.data == "tariffs")
 async def tariffs_cb(call, bot: Bot):
+    await db.touch_user(call.from_user.id)
     u = await db.get_user(call.from_user.id)
     if u and u.get("is_banned"):
         await call.answer("Hisobingiz bloklangan.", show_alert=True); return
@@ -315,6 +317,7 @@ async def save_request(msg, state: FSMContext, bot: Bot):
 # ───────── obuna tekshiruvi ─────────
 @router.callback_query(F.data == "sub:check")
 async def sub_check(call, bot: Bot):
+    await db.touch_user(call.from_user.id)
     u = await db.get_user(call.from_user.id)
     if u and u.get("is_banned"):
         await call.answer("Hisobingiz bloklangan.", show_alert=True); return
@@ -328,6 +331,7 @@ async def sub_check(call, bot: Bot):
 
 @router.callback_query(F.data == "home")
 async def user_home(call, bot: Bot):
+    await db.touch_user(call.from_user.id)
     u = await db.get_user(call.from_user.id)
     if u and u.get("is_banned"):
         await call.answer("Hisobingiz bloklangan.", show_alert=True); return
@@ -345,6 +349,7 @@ async def on_join_request(req: ChatJoinRequest):
 # ───────── ko‘rish ─────────
 async def _guard(call, bot):
     uid = call.from_user.id
+    await db.touch_user(uid)
     u = await db.get_user(uid)
     if u and u.get("is_banned"):
         await call.answer("Hisobingiz bloklangan.", show_alert=True); return False
