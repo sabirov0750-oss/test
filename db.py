@@ -320,6 +320,11 @@ async def add_user(uid, username, name, ref=None):
 
 
 async def get_user(uid): return await _one("SELECT * FROM users WHERE user_id=?", (uid,))
+
+
+async def touch_user(uid):
+    """Oxirgi faollik vaqtini yangilaydi; statistikadagi 30 kunlik faol foydalanuvchi to‘g‘ri hisoblanadi."""
+    await _run("UPDATE users SET last_seen=NOW() WHERE user_id=?", (uid,))
 async def all_users(): return await _all("SELECT user_id FROM users WHERE is_banned=FALSE")
 async def ban(uid, reason): await _run("UPDATE users SET is_banned=TRUE,ban_reason=? WHERE user_id=?", (reason, uid))
 async def unban(uid): await _run("UPDATE users SET is_banned=FALSE,ban_reason=NULL WHERE user_id=?", (uid,))
